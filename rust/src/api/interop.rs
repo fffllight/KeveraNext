@@ -210,7 +210,7 @@ impl KeveraCore {
         };
         let card = crate::card::parse::parse_card(&data)?;
         let mut warnings = Vec::new();
-        let fields = card.raw.get("data").unwrap_or(&card.raw);
+        let fields = crate::card::parse::card_fields(&card.raw);
         if fields.get("character_book").is_some() {
             preset::warning(&mut warnings, "card_worldbook_inert", "character_book");
         }
@@ -337,7 +337,7 @@ impl KeveraCore {
                 || serde_json::json!({"spec":"chara_card_v3","spec_version":"3.0","data":{}}),
             );
         // Promote every legacy field, including unknown extensions, before editing.
-        if raw.get("data").and_then(|v| v.as_object()).is_none() {
+        if raw.get("spec").is_none() || raw.get("data").and_then(|v| v.as_object()).is_none() {
             let fields = raw.clone();
             raw = serde_json::json!({"spec":"chara_card_v3","spec_version":"3.0","data":fields});
         }

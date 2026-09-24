@@ -33,6 +33,7 @@ test('random stays rejected without a shared seed and resolves under one', () =>
   // ST splits the body into arguments, so the :: form is equivalent to commas.
   const pair = evaluateClassicMacros('{{random::a::b}}', { char: 'A', macro_seed: 'request-2' }, values).text;
   assert.ok(['a', 'b'].includes(pair), pair);
+  assert.equal(evaluateClassicMacros('{{random:a\u0000}}', { macro_seed: 'request-2' }, values).text, 'a\u0000');
 });
 
 test('card runtime and budget host macros read the projection and stay rejected without it', () => {
@@ -68,6 +69,8 @@ test('pick is stable per chat and random keeps ST list semantics', () => {
   assert.match(both, /^[a-z]+-[a-z]+$/);
   // ST has no numeric range form, so a lone value stays literal.
   assert.equal(evaluateClassicMacros('{{random::1-5}}', { char: 'A', macro_seed: 's' }, values).text, '1-5');
+  assert.equal(evaluateClassicMacros('{{pick:a\u0000}}', chat, values).text, 'a\u0000');
+  assert.equal(evaluateClassicMacros('{{pick:a\\,b}}', chat, values).text, 'a,b');
 });
 
 test('host clock macros read the request stamp and stay rejected without one', () => {
@@ -79,9 +82,13 @@ test('host clock macros read the request stamp and stay rejected without one', (
   const format = text => evaluateClassicMacros(text, stamp, values).text;
   // UTC-offset forms are device independent, so they pin the stamp parsing.
   assert.equal(format('{{time_UTC+0}}|{{time_UTC+9}}'), '15:04|00:04');
+  assert.throws(() => format('{{time_UTC+999999999999999999}}'), /tavern_invalid_time_offset/);
+  assert.throws(() => format('{{time_UTC-999999999999999999}}'), /tavern_invalid_time_offset/);
   // Token formatting shares the stamp, so the local forms agree with each other.
   assert.equal(format('{{datetimeformat HH:mm}}'), format('{{isotime}}'));
   assert.equal(format('{{datetimeformat YYYY-MM-DD}}'), format('{{isodate}}'));
+  assert.equal(format('{{datetimeformat [YYYY] YYYY}}'), `YYYY ${format('{{datetimeformat YYYY}}')}`);
+  assert.equal(format('{{datetimeformat [HH:mm] HH:mm}}'), `HH:mm ${format('{{isotime}}')}`);
   assert.ok(['Thursday', 'Friday'].includes(format('{{weekday}}')), format('{{weekday}}'));
   assert.match(format('{{date}}'), /^\d{4}-\d{2}-\d{2}$/);
   assert.match(format('{{time}}'), /^\d{2}:\d{2}$/);
@@ -95,7 +102,8 @@ function host() {
 
 test('macro API synchronously shares helper variables and flushes captured writes before generation', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
-  const snapshot = { macro_environment: { user: 'Reader', char: 'Character' }, messages: [
+  const snapshot = { macro_environment: { user: 'Reader', char: 'Character' },
+    host_budget: { max_prompt: 3840, max_context: 4096, max_response: 256 }, messages: [
     { id: 'u', text: 'Input', role: 'user', swipes: ['Input'], swipe_id: 0 },
     { id: 'a', text: 'Reply', role: 'assistant', swipes: ['Reply', 'Another'], swipe_id: 0 },
   ] };
@@ -109,6 +117,7 @@ test('macro API synchronously shares helper variables and flushes captured write
     { variables_json: '{}', version: { scope, owner: scope, revision: 'r0', epoch: 'e' } },
   ])), snapshot.messages, send, assert.fail, lodash);
   const api = host().createMacros(snapshot, queue, send).api;
+  assert.equal(api.substitudeMacros('{{maxPrompt}}/{{maxContext}}/{{maxResponse}}'), '3840/4096/256');
   assert.equal(api.substitudeMacros('{{user}}→{{char}}: {{incvar::count}}/{{getvar::count}}'), 'Reader→Character: 1/1');
   assert.equal(queue.api.getVariables().count, 1);
   assert.equal(api.substitudeMacros('{{incvar::count}}/{{lastMessage}}/{{currentSwipeId}}/{{lastSwipeId}}'), '2/Reply/1/2');

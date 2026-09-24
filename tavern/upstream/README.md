@@ -76,10 +76,12 @@ in the Android tavern-host assets. Browser scripts continue to run in Gecko.
 `tavern/input.js` also adapts the raw history text phases from helper
 `src/function/generate/{dataProcessor,generateRaw}.ts` and ST `setOpenAIMessages`
 (same pinned revisions, modified 2026-09-08). Core supplies the canonical active
-history and a pure token-estimator function. The raw collection budget retains
-upstream's per-message check followed by aggregate validation; it does not reuse
-the native chat's newest-suffix policy. Stateful history macros use the existing
-synchronous projection and ordered queue; Core re-evaluates the text and checks
+history and a pure token-estimator function. Raw collection admits messages from
+newest to oldest against the remaining budget after Core reserves the current
+input. If a depth injection prevents an in-history current input from fitting,
+preparation reports a budget error instead of sending a request without it.
+Stateful history macros use the existing synchronous projection and ordered
+queue; Core re-evaluates the text and checks
 source/version identity before committing effects. Web token counts are a preview
 of Core's estimator, checked against Core at Unicode/token-budget boundaries.
 Character depth notes follow `handleCharDepthPrompt`, `baseChatReplace` and

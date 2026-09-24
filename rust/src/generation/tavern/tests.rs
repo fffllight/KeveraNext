@@ -14,6 +14,7 @@ impl TavernGenerationSink for Sink {
 fn options(id: &str, input: &str) -> TavernGenerateOptions {
     TavernGenerateOptions {
         generation_id: id.into(),
+        run_id: format!("test-run-{id}"),
         user_input: input.into(),
         ordered_prompts: None,
         input_prepared: false,
@@ -429,7 +430,11 @@ async fn helper_generation_returns_text_without_sending_and_reopens_terminal_sta
         "Mock response: One-shot input"
     );
     assert!(core.storage.load_messages(&conv).unwrap().is_empty());
-    assert!(!core.stop_tavern_generation(&conv, "external-id").unwrap());
+    assert!(
+        !core
+            .stop_tavern_generation(&conv, "external-id", "test-run-external-id")
+            .unwrap()
+    );
     drop(core);
     let storage = Storage::open(dir.path()).unwrap();
     assert!(storage.load_messages(&conv).unwrap().is_empty());
@@ -695,7 +700,8 @@ async fn cancelled_prompt_wait_rejects_late_reply_after_id_reuse_and_rechecks_bu
     assert_eq!(events.recv().await.unwrap()["type"], "history_prepared");
     let first = events.recv().await.unwrap();
     assert_eq!(first["type"], "prompt");
-    core.stop_tavern_generation(&conv, "reused").unwrap();
+    core.stop_tavern_generation(&conv, "reused", "test-run-reused")
+        .unwrap();
     assert_eq!(
         task.await.unwrap().unwrap_err().kind,
         crate::error::CoreErrorKind::Cancelled
@@ -1093,7 +1099,7 @@ async fn raw_history_injects_imported_character_note_without_changing_messages()
 }
 
 #[tokio::test]
-async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_and_restart() {
+async fn history_effects_commit_before_hooks_and_survive_cancel_and_restart() {
     use crate::{
         prompt::{tavern_input, tavern_raw::HistoryPlan},
         tavern::TavernVariableScope,
@@ -1172,7 +1178,8 @@ async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_a
             .unwrap()
             .starts_with("1 ")
     );
-    core.stop_tavern_generation(&conv, "effects").unwrap();
+    core.stop_tavern_generation(&conv, "effects", "test-run-effects")
+        .unwrap();
     assert_eq!(
         task.await.unwrap().unwrap_err().kind,
         crate::error::CoreErrorKind::Cancelled
@@ -1191,12 +1198,20 @@ async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_a
         "tavern_conflict"
     );
     core.configure_prompt_budget(Some(128), Some(32)).unwrap();
+    let mut budget_request = make_request("budget", false);
+    budget_request.ordered_prompts = Some(
+        serde_json::from_value(json!([
+            {"role":"system","content":"X".repeat(400)},
+            "chat_history"
+        ]))
+        .unwrap(),
+    );
     let (sender, mut events) = mpsc::unbounded_channel();
     assert_eq!(
         core.run_tavern_generation(
             conv.clone(),
             epoch.clone(),
-            make_request("budget", false),
+            budget_request,
             Arc::new(Sink(sender))
         )
         .await
@@ -1204,7 +1219,9 @@ async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_a
         .code,
         "prompt_budget_exceeded"
     );
-    assert_eq!(events.recv().await.unwrap()["type"], "history_prepared");
+    let receipt = events.recv().await.unwrap();
+    assert_eq!(receipt["type"], "history_prepared");
+    assert!(receipt["variables"]["chat"].is_null());
     assert!(captured.lock().unwrap().is_empty());
     drop(core);
     let storage = Storage::open(directory.path()).unwrap();
@@ -1213,7 +1230,7 @@ async fn history_effects_commit_before_hooks_and_survive_cancel_budget_failure_a
         .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&value.variables_json).unwrap()["counter"],
-        2
+        1
     );
     let messages = storage.load_messages(&conv).unwrap();
     assert_eq!(messages.len(), 2);
@@ -1266,16 +1283,22 @@ async fn helper_parallel_ids_cancel_independently_and_reject_foreign_stop() {
         .is_err()
     );
     assert_eq!(
-        core.stop_tavern_generation("foreign", "first")
+        core.stop_tavern_generation("foreign", "first", "test-run-first")
             .unwrap_err()
             .code,
         "tavern_conflict"
     );
-    assert!(core.stop_tavern_generation(&conv, "first").unwrap());
+    assert!(
+        core.stop_tavern_generation(&conv, "first", "test-run-first")
+            .unwrap()
+    );
     let first = tasks.remove(0).await.unwrap().unwrap_err();
     assert_eq!(first.kind, crate::error::CoreErrorKind::Cancelled);
     assert!(!tasks[0].is_finished());
-    assert!(core.stop_tavern_generation(&conv, "second").unwrap());
+    assert!(
+        core.stop_tavern_generation(&conv, "second", "test-run-second")
+            .unwrap()
+    );
     assert_eq!(
         tasks.remove(0).await.unwrap().unwrap_err().kind,
         crate::error::CoreErrorKind::Cancelled
@@ -2097,13 +2120,14 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
         let command = json!({"operation":"prepare","plan":{"text":input["text"],"delta":input["delta"],"is_final":true,
             "expected":[snapshot["variables"]["global"]["version"],snapshot["variables"]["chat"]["version"]],"result":result}});
         if outcome == "cancel" {
-            core.stop_tavern_generation(&conv, "stream").unwrap();
+            core.stop_tavern_generation(&conv, "stream", "test-run-stream")
+                .unwrap();
         }
         if outcome == "fail" {
             core.tavern_output_command(
                 &conv,
                 &epoch,
-                &json!({"operation":"fail","generation_id":"stream","unsupported":true})
+                &json!({"operation":"fail","generation_id":"stream","run_id":"test-run-stream","unsupported":true})
                     .to_string(),
             )
             .unwrap();
@@ -2134,7 +2158,7 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
         assert!(receiver.recv().await.is_none());
         for repeated in [
             json!({"operation":"finish","generation_id":"stream","request_id":final_event["request_id"]}),
-            json!({"operation":"fail","generation_id":"stream","unsupported":false}),
+            json!({"operation":"fail","generation_id":"stream","run_id":"test-run-stream","unsupported":false}),
         ] {
             assert_eq!(
                 core.tavern_output_command(&conv, &epoch, &repeated.to_string())
@@ -2143,7 +2167,11 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
                 "tavern_conflict"
             );
         }
-        assert!(!core.stop_tavern_generation(&conv, "stream").unwrap());
+        assert!(
+            !core
+                .stop_tavern_generation(&conv, "stream", "test-run-stream")
+                .unwrap()
+        );
         drop(core);
         let storage = Storage::open(dir.path()).unwrap();
         assert!(storage.load_messages(&conv).unwrap().is_empty());
@@ -2181,6 +2209,114 @@ async fn stream_output_waits_for_receipt_and_keeps_cleanup_effects_after_cancell
             2
         );
     }
+}
+
+#[tokio::test]
+async fn stale_output_failure_cannot_cancel_a_new_run_with_the_same_generation_id() {
+    let (_dir, core, conv) = core();
+    let epoch = core.tavern_epoch().unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    let start = |sender: mpsc::UnboundedSender<Value>, run_id: &'static str| {
+        let core = core.clone();
+        let conv = conv.clone();
+        let epoch = epoch.clone();
+        tokio::spawn(async move {
+            let mut config = options("reused", "test");
+            config.output_hook = true;
+            config.run_id = run_id.into();
+            core.run_tavern_generation(conv, epoch, config, Arc::new(Sink(sender)))
+                .await
+        })
+    };
+    let first = start(sender.clone(), "old-run");
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if receiver.recv().await.unwrap()["type"] == "output_finished" {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        core.stop_tavern_generation(&conv, "reused", "old-run")
+            .unwrap()
+    );
+    assert_eq!(
+        first.await.unwrap().unwrap_err().kind,
+        crate::error::CoreErrorKind::Cancelled
+    );
+
+    let second = start(sender, "new-run");
+    let pending = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let event = receiver.recv().await.unwrap();
+            if event["type"] == "output_finished" {
+                break event;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let old_failure =
+        json!({"operation":"fail","generation_id":"reused","run_id":"old-run","unsupported":false});
+    assert_eq!(
+        core.tavern_output_command(&conv, &epoch, &old_failure.to_string())
+            .unwrap_err()
+            .code,
+        "tavern_conflict"
+    );
+    assert!(
+        !core
+            .stop_tavern_generation(&conv, "reused", "old-run")
+            .unwrap()
+    );
+    assert!(!second.is_finished());
+    core.tavern_output_command(
+        &conv,
+        &epoch,
+        &json!({"operation":"finish","generation_id":"reused","request_id":pending["request_id"]})
+            .to_string(),
+    )
+    .unwrap();
+    second.await.unwrap().unwrap();
+}
+
+#[test]
+fn output_budget_macro_uses_the_same_host_projection_as_core() {
+    let (_dir, core, conv) = core();
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let epoch = core.tavern_epoch().unwrap();
+    let snapshot = core.storage.load_tavern_snapshot(&conv, &epoch).unwrap();
+    let mut change = snapshot["regexes"]["global"].clone();
+    change.as_object_mut().unwrap().remove("epoch");
+    change["rules"] = json!([{
+        "id":"budget", "findRegex":"/TOKEN/g", "replaceString":"{{maxContext}}",
+        "placement":[2], "trimStrings":[], "substituteRegex":0,
+    }]);
+    core.storage
+        .replace_tavern_regexes(
+            &conv,
+            serde_json::from_value(json!([change])).unwrap(),
+            &epoch,
+        )
+        .unwrap();
+    let snapshot = core.load_tavern_macro_snapshot(&conv, &epoch).unwrap();
+    let result = crate::prompt::tavern_input::evaluate(
+        &snapshot,
+        json!({"text":"TOKEN","delta":"TOKEN","is_final":false}),
+        "prepareOutput",
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(result["incremental"], "4096");
+    let plan = json!({"operation":"prepare","plan":{
+        "text":"TOKEN","delta":"TOKEN","is_final":false,
+        "expected":[snapshot["variables"]["global"]["version"],snapshot["variables"]["chat"]["version"]],
+        "result":result,
+    }});
+    core.tavern_output_command(&conv, &epoch, &plan.to_string())
+        .unwrap();
 }
 
 #[test]

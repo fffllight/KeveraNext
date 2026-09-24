@@ -1,5 +1,5 @@
 // Adapted 2026-09-08: Kevera canonical projection and real iframe lifecycle.
-import { get_variables_without_clone, getMacroMessages, _, $ } from '../regex_host';
+import { get_variables_without_clone, getMacroMessages, _ } from '../regex_host';
 import { omitDeepBy } from 'lodash-omitdeep';
 import YAML from 'yaml';
 
@@ -76,13 +76,29 @@ export const macros: MacroLike[] = [
     replace: applyFormatVariable,
   },
 ];
+const waitingMacros = new Map<string, MacroLike[]>();
+const frameMacros = new WeakMap<Window, Map<string, Array<() => void>>>();
+
+function removeMacro(macro: MacroLike) {
+  const index = macros.indexOf(macro);
+  const waiting = waitingMacros.get(macro.regex.source);
+  if (index !== -1) {
+    const next = waiting?.shift();
+    if (next) macros.splice(index, 1, next);
+    else macros.splice(index, 1);
+  } else if (waiting) {
+    const pendingIndex = waiting.indexOf(macro);
+    if (pendingIndex !== -1) waiting.splice(pendingIndex, 1);
+  }
+  if (waiting?.length === 0) waitingMacros.delete(macro.regex.source);
+}
 
 // Adapted from panel/render/macro_like.ts: actual GENERATE_AFTER_DATA listener.
 export function demacroOnPrompt(event_data: { prompt: any[] }, dry_run: boolean) {
   if (dry_run) return;
   for (const message of event_data.prompt) {
     if (!message.content) continue;
-    for (const macro of macros) {
+    for (const macro of [...macros]) {
       const replace = (text: string) => {
         macro.regex.lastIndex = 0;
         return text.replace(macro.regex, (substring: string, ...args: any[]) =>
@@ -100,24 +116,40 @@ export function registerMacroLike(
   regex: RegExp,
   replace: (context: MacroLikeContext, substring: string, ...args: any[]) => string,
 ): { unregister: () => void } {
-  if (!macros.some(macro => macro.regex.source === regex.source)) {
-    macros.push({ regex, replace });
-  }
-  return { unregister: () => unregisterMacroLike(regex) };
+  const registered = { regex, replace };
+  if (macros.some(macro => macro.regex.source === regex.source)) {
+    const waiting = waitingMacros.get(regex.source) ?? [];
+    waiting.push(registered);
+    waitingMacros.set(regex.source, waiting);
+  } else macros.push(registered);
+  return { unregister: () => removeMacro(registered) };
 }
 export function _registerMacroLike(
   this: Window,
   regex: RegExp,
   replace: (context: MacroLikeContext, substring: string, ...args: any[]) => string,
 ): { unregister: () => void } {
-  const { unregister } = registerMacroLike(regex, replace);
-  $(this).on('pagehide', unregister);
+  const registration = registerMacroLike(regex, replace);
+  let owned = frameMacros.get(this);
+  if (!owned) {
+    owned = new Map();
+    frameMacros.set(this, owned);
+  }
+  const registrations = owned.get(regex.source) ?? [];
+  const unregister = () => {
+    const index = registrations.indexOf(unregister);
+    if (index === -1) return;
+    registrations.splice(index, 1);
+    if (!registrations.length) owned!.delete(regex.source);
+    registration.unregister();
+    this.removeEventListener('pagehide', unregister);
+  };
+  registrations.push(unregister);
+  owned.set(regex.source, registrations);
+  this.addEventListener('pagehide', unregister);
   return { unregister };
 }
 
-export function unregisterMacroLike(regex: RegExp) {
-  const index = macros.findIndex(macro => macro.regex.source === regex.source);
-  if (index !== -1) {
-    macros.splice(index, 1);
-  }
+export function _unregisterMacroLike(this: Window, regex: RegExp) {
+  frameMacros.get(this)?.get(regex.source)?.[0]?.();
 }

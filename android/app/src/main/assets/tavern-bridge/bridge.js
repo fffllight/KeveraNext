@@ -1,5 +1,11 @@
 // This built-in bridge has no general extension installation or update capability.
 const port = browser.runtime.connectNative('kevera');
+let disconnected = false;
+function notifyDisconnected() {
+  if (disconnected) return;
+  disconnected = true;
+  window.postMessage({ channel: 'kevera-disconnected' }, '*');
+}
 window.addEventListener('message', event => {
   if (event.source !== window || event.data?.channel !== 'kevera-request') return;
   // GeckoBundle arrays must be homogeneous. Carry arbitrary assistant JSON as text.
@@ -11,9 +17,20 @@ window.addEventListener('message', event => {
   }
 });
 port.onMessage.addListener(payload => {
-  try { window.postMessage({ channel: 'kevera-response', payload: JSON.parse(payload.json) }, '*'); }
-  catch { port.disconnect(); }
+  try {
+    const value = JSON.parse(payload.json);
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !(
+      (typeof value.id === 'string' && value.id && (Object.hasOwn(value, 'result') || typeof value.error === 'string')) ||
+      (value.event && typeof value.event === 'object' && typeof value.event.type === 'string') ||
+      (value.display && typeof value.display === 'object' && !Array.isArray(value.display)) ||
+      (typeof value.flush === 'string' && value.flush) || value.stopBound === true
+    )) throw new Error('tavern_protocol_error');
+    window.postMessage({ channel: 'kevera-response', payload: value }, '*');
+  }
+  catch {
+    // Local disconnect does not reliably invoke onDisconnect in GeckoView.
+    notifyDisconnected();
+    port.disconnect();
+  }
 });
-port.onDisconnect.addListener(() => {
-  window.postMessage({ channel: 'kevera-disconnected' }, '*');
-});
+port.onDisconnect.addListener(notifyDisconnected);

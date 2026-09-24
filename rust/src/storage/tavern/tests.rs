@@ -2,6 +2,419 @@ use super::*;
 use crate::{api::core::KeveraCore, domain::GenerationStatus};
 
 #[test]
+fn tavern_host_snapshot_projects_the_active_prompt_budget() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let chat = core.create_conversation("Budget".into(), None).unwrap();
+    let snapshot = |core: &KeveraCore| -> Value {
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap()
+    };
+    assert_eq!(snapshot(&core)["host_budget"], Value::Null);
+
+    core.inner
+        .configure_prompt_budget(Some(4096), Some(256))
+        .unwrap();
+    assert_eq!(
+        snapshot(&core)["host_budget"],
+        json!({
+            "max_prompt": 3840,
+            "max_context": 4096,
+            "max_response": 256,
+        })
+    );
+    let input = core
+        .inner
+        .prepare_tavern_input(
+            &chat.id,
+            &core.inner.tavern_epoch().unwrap(),
+            "{{maxContext}}",
+            None,
+        )
+        .unwrap();
+    assert_eq!(input["user_input"], "4096");
+
+    core.inner.configure_prompt_budget(None, None).unwrap();
+    assert_eq!(snapshot(&core)["host_budget"], Value::Null);
+}
+
+#[test]
+fn tavern_snapshot_uses_edited_character_greetings() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Original","description":"CARD","first_mes":"OLD",
+        "alternate_greetings":["OLD ALT"],"extensions":{}
+    }});
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core
+        .create_character_chat(character.id.clone(), None)
+        .unwrap();
+    core.update_character_full(
+        character.id,
+        "Original".into(),
+        "CARD".into(),
+        Some("NEW".into()),
+        vec!["NEW ALT".into()],
+    )
+    .unwrap();
+    let snapshot: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(snapshot["greetings"]["first_mes"], "NEW");
+    assert_eq!(
+        snapshot["greetings"]["alternate_greetings"],
+        json!(["NEW ALT"])
+    );
+}
+
+#[test]
+fn duplicating_character_preserves_saved_tavern_settings() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Original","description":"",
+        "character_book":{"name":"Original Lore","entries":[]},
+        "extensions":{
+            "tavern_helper":{
+                "variables":{"hp":1},
+                "scripts":[{"id":"counter","type":"script","name":"Counter","content":"old"}]
+            },
+            "regex_scripts":[{"id":"swap","scriptName":"Swap","findRegex":"/old/g",
+                "replaceString":"old","placement":[2]}]
+        }
+    }});
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core
+        .create_character_chat(character.id.clone(), None)
+        .unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let variables = before["variables"]["character"]["version"].clone();
+    core.replace_tavern_variables(
+        chat.id.clone(),
+        serde_json::from_value(variables).unwrap(),
+        json!({"hp":9}).to_string(),
+    )
+    .unwrap();
+    let mut script = before["scripts"]["character"].clone();
+    script.as_object_mut().unwrap().remove("epoch");
+    script["enabled"] = json!(true);
+    script["trees"][0]["content"] = json!("updated");
+    core.replace_tavern_scripts(
+        chat.id.clone(),
+        before["epoch"].as_str().unwrap().into(),
+        script.to_string(),
+    )
+    .unwrap();
+    let mut regex = before["regexes"]["character"].clone();
+    regex.as_object_mut().unwrap().remove("epoch");
+    regex["enabled"] = json!(true);
+    regex["rules"][0]["replaceString"] = json!("updated");
+    core.replace_tavern_regexes(
+        chat.id,
+        before["epoch"].as_str().unwrap().into(),
+        json!([regex]).to_string(),
+    )
+    .unwrap();
+
+    let copy = core.duplicate_character(character.id).unwrap();
+    let copy_chat = core.create_character_chat(copy.id, None).unwrap();
+    let copied: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(copy_chat.id).unwrap()).unwrap();
+    let copied_variables: Value = serde_json::from_str(
+        copied["variables"]["character"]["variables_json"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(copied_variables["hp"], 9);
+    assert_eq!(copied["scripts"]["character"]["enabled"], true);
+    assert_eq!(
+        copied["scripts"]["character"]["trees"][0]["content"],
+        "updated"
+    );
+    assert_eq!(copied["regexes"]["character"]["enabled"], true);
+    assert_eq!(
+        copied["regexes"]["character"]["rules"][0]["replaceString"],
+        "updated"
+    );
+    assert_eq!(
+        copied["worldbooks"]["bindings"]["character"]["data"],
+        before["worldbooks"]["bindings"]["character"]["data"]
+    );
+}
+
+#[test]
+fn flat_v1_card_imports_tavern_variables_scripts_and_regexes() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let card = json!({
+        "name": "Flat Tavern card",
+        "description": "A flat V1 card",
+        "data": {"unrelated": "kept"},
+        "character_version": "1.0",
+        "character_book": {"name": "Flat Book", "entries": []},
+        "extensions": {
+            "tavern_helper": {
+                "variables": {"hp": 7},
+                "scripts": [{"type":"script","id":"flat-script","name":"Counter",
+                    "enabled":true,"content":"// source"}]
+            },
+            "regex_scripts": [{"id":"flat-regex","scriptName":"Display",
+                "findRegex":"/foo/g","replaceString":"bar","placement":[2]}]
+        }
+    });
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core
+        .create_character_chat(character.id.clone(), None)
+        .unwrap();
+    let snapshot: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    let variables: Value = serde_json::from_str(
+        snapshot["variables"]["character"]["variables_json"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(variables["hp"], 7);
+    assert_eq!(
+        snapshot["scripts"]["character"]["trees"][0]["id"],
+        "flat-script"
+    );
+    assert_eq!(
+        snapshot["regexes"]["character"]["rules"][0]["id"],
+        "flat-regex"
+    );
+    assert_eq!(snapshot["character_version"], "1.0");
+    assert_eq!(
+        snapshot["worldbooks"]["bindings"]["character"]["data"]["primary"],
+        "Flat Book"
+    );
+    let destination = directory.path().join("flat-card.json");
+    crate::card::export::export_character_card(
+        &core.inner.storage,
+        &character.id,
+        crate::card::import::CardFileFormat::Json,
+        &destination,
+    )
+    .unwrap();
+    let exported: Value = serde_json::from_slice(&std::fs::read(destination).unwrap()).unwrap();
+    assert_eq!(exported["data"]["data"]["unrelated"], "kept");
+    assert_eq!(
+        exported["data"]["extensions"]["tavern_helper"]["scripts"][0]["id"],
+        "flat-script"
+    );
+    let mut fields = core
+        .get_character_card_fields(character.id.clone())
+        .unwrap();
+    fields.description = "Edited flat card".into();
+    core.update_character_card_fields(character.id.clone(), fields)
+        .unwrap();
+    let edited: Value = serde_json::from_slice(
+        &core
+            .inner
+            .storage
+            .get_character_card_raw(&character.id)
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(edited["data"]["description"], "Edited flat card");
+    assert_eq!(
+        edited["data"]["extensions"]["tavern_helper"]["scripts"][0]["id"],
+        "flat-script"
+    );
+}
+
+#[test]
+fn unbound_worldbook_edits_change_the_editor_snapshot_projection() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let chat = core
+        .create_conversation("Worldbook editor".into(), Some(false))
+        .unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let save = |expected: Option<&str>, content: &str| -> Value {
+        serde_json::from_str(
+            &core
+                .tavern_worldbook_command(
+                    chat.id.clone(),
+                    before["epoch"].as_str().unwrap().into(),
+                    json!({"type":"save","name":"Unbound","expected":expected,
+                        "data":{"entries":{"1":{"uid":1,"content":content}}}})
+                    .to_string(),
+                )
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let first = save(None, "first");
+    let initial: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    assert!(
+        initial["worldbooks"]["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let revision = first["result"]["book"]["revision"].as_str().unwrap();
+    assert!(
+        initial["worldbooks"]["versions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        initial["worldbooks"]["catalog_versions"],
+        json!([["Unbound", revision]])
+    );
+    save(Some(revision), "second");
+    let changed: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(
+        initial["worldbooks"]["names"],
+        changed["worldbooks"]["names"]
+    );
+    assert_ne!(
+        initial["worldbooks"]["catalog_versions"],
+        changed["worldbooks"]["catalog_versions"]
+    );
+}
+
+#[test]
+fn colliding_embedded_worldbook_names_keep_the_suffix_within_the_name_limit() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    for (book_name, collision) in [
+        ("x".repeat(510), format!("{} (2)", "x".repeat(508))),
+        ("界".repeat(170), format!("{} (2)", "界".repeat(169))),
+    ] {
+        for index in 0..2 {
+            let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+                "name":format!("Character {index}"),"description":"","personality":"","scenario":"",
+                "first_mes":"","mes_example":"","character_book":{"name":book_name,"entries":[]}
+            }});
+            let character = core
+                .import_character_card(serde_json::to_vec(&card).unwrap())
+                .unwrap();
+            let chat = core.create_character_chat(character.id, None).unwrap();
+            let snapshot: Value =
+                serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+            let selected = snapshot["worldbooks"]["bindings"]["character"]["data"]["primary"]
+                .as_str()
+                .unwrap();
+            let expected = if index == 0 { &book_name } else { &collision };
+            assert_eq!(selected, expected);
+            assert!(selected.len() <= 512);
+        }
+    }
+}
+
+#[test]
+fn deleting_a_missing_worldbook_does_not_clear_an_unresolved_character_binding() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let character = core
+        .import_character_card(
+            serde_json::to_vec(&json!({
+                "spec":"chara_card_v2", "spec_version":"2.0", "data":{
+                    "name":"Missing lore fixture", "description":"", "personality":"", "scenario":"",
+                    "first_mes":"", "mes_example":"", "extensions":{"world":"Unresolved Book"}
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    let chat = core.create_character_chat(character.id, None).unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    assert_eq!(
+        before["worldbooks"]["bindings"]["character"]["data"]["primary"],
+        "Unresolved Book"
+    );
+    let result: Value = serde_json::from_str(
+        &core
+            .tavern_worldbook_command(
+                chat.id.clone(),
+                before["epoch"].as_str().unwrap().into(),
+                json!({"type":"delete","name":"Unresolved Book","expected":null}).to_string(),
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(result["result"]["deleted"], false);
+    let after: Value = serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(
+        after["worldbooks"]["bindings"],
+        before["worldbooks"]["bindings"]
+    );
+    assert_eq!(
+        after["worldbooks"]["missing"],
+        before["worldbooks"]["missing"]
+    );
+}
+
+#[test]
+fn duplicate_global_worldbook_binding_is_rejected_without_changing_the_snapshot() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let chat = core
+        .create_conversation("Duplicate lore".into(), Some(false))
+        .unwrap();
+    let before: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let epoch = before["epoch"].as_str().unwrap();
+    core.tavern_worldbook_command(
+        chat.id.clone(),
+        epoch.into(),
+        json!({"type":"save","name":"Book","expected":null,"data":{"entries":{
+            "1":{"uid":1,"content":"ONLY_ONCE","constant":true}
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let saved: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    assert_eq!(
+        core.tavern_worldbook_command(
+            chat.id.clone(), epoch.into(),
+            json!({"type":"bind","scope":"global","revision":saved["worldbooks"]["bindings"]["global"]["revision"],
+                "data":{"names":["Book","Book"]}}).to_string(),
+        ).unwrap_err().code,
+        "invalid_input"
+    );
+    let after: Value = serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
+    assert_eq!(
+        after["worldbooks"]["bindings"],
+        saved["worldbooks"]["bindings"]
+    );
+    assert!(
+        after["worldbooks"]["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn tavern_regex_scopes_export_reopen_and_reject_partial_or_stale_updates() {
     use serde_json::{Value, json};
     let directory = tempfile::tempdir().unwrap();
@@ -191,6 +604,45 @@ fn tavern_script_trees_gate_execution_and_preserve_data_across_reopen_export() {
     assert_eq!(
         reopened["scripts"]["character"]["trees"][0]["scripts"][0]["data"]["count"],
         38
+    );
+}
+
+#[test]
+fn imported_script_id_cannot_alias_an_existing_global_script() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let ordinary = core
+        .inner
+        .storage
+        .create_conversation("Existing scripts")
+        .unwrap();
+    let initial: Value =
+        serde_json::from_str(&core.load_tavern_snapshot(ordinary.id.clone()).unwrap()).unwrap();
+    let mut global = initial["scripts"]["global"].clone();
+    global.as_object_mut().unwrap().remove("epoch");
+    global["trees"] =
+        json!([{"type":"script","id":"same","name":"Global","content":"","enabled":true}]);
+    core.replace_tavern_scripts(
+        ordinary.id,
+        initial["epoch"].as_str().unwrap().into(),
+        global.to_string(),
+    )
+    .unwrap();
+
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Imported scripts","description":"","personality":"","scenario":"",
+        "first_mes":"","mes_example":"","extensions":{"tavern_helper":{"scripts":[
+            {"type":"script","id":"same","name":"Character","content":"","enabled":true}
+        ]}}
+    }});
+    let character = core
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = core.create_character_chat(character.id, None).unwrap();
+    assert_eq!(
+        core.load_tavern_snapshot(chat.id).unwrap_err().code,
+        "tavern_conflict"
     );
 }
 
@@ -546,6 +998,51 @@ fn tavern_api_rejects_oversized_variable_and_message_json_without_writes() {
     let after: Value = serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
     assert_eq!(after["messages"], before["messages"]);
     assert_eq!(after["transcript"], before["transcript"]);
+}
+
+#[test]
+fn tavern_api_rejects_oversized_script_regex_swipe_and_settings_json_before_parse() {
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_string_lossy().into_owned(), false).unwrap();
+    let chat = core
+        .inner
+        .storage
+        .create_conversation("Size boundary")
+        .unwrap();
+    let snapshot: serde_json::Value =
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    let epoch = snapshot["epoch"].as_str().unwrap().to_owned();
+    let oversized = "x".repeat(crate::preset::MAX_PRESET_BYTES + 1);
+
+    assert_eq!(
+        core.replace_tavern_scripts(chat.id.clone(), epoch.clone(), oversized.clone())
+            .unwrap_err()
+            .code,
+        "prompt_expansion_limit"
+    );
+    assert_eq!(
+        core.replace_tavern_regexes(chat.id.clone(), epoch.clone(), oversized.clone())
+            .unwrap_err()
+            .code,
+        "prompt_expansion_limit"
+    );
+    assert_eq!(
+        core.save_tavern_swipe_variables(
+            chat.id,
+            epoch.clone(),
+            snapshot["transcript"].as_str().unwrap().into(),
+            oversized.clone(),
+        )
+        .unwrap_err()
+        .code,
+        "prompt_expansion_limit"
+    );
+    assert_eq!(
+        core.replace_tavern_host_settings(epoch, "".into(), oversized)
+            .unwrap_err()
+            .code,
+        "prompt_expansion_limit"
+    );
 }
 
 #[test]

@@ -213,7 +213,11 @@ fn load(connection: &Connection, owner: &str) -> Result<(String, String), CoreEr
         if let Some(raw) = raw {
             let raw: serde_json::Value = serde_json::from_str(&raw)
                 .map_err(|_| CoreError::storage("Invalid imported assistant settings JSON"))?;
-            let root = if character { &raw["data"] } else { &raw };
+            let root = if character {
+                crate::card::parse::card_fields(&raw)
+            } else {
+                &raw
+            };
             if root
                 .pointer("/extensions/tavern_helper")
                 .is_some_and(|value| !value.is_object())
@@ -401,10 +405,7 @@ impl Storage {
         };
         let card: serde_json::Value = serde_json::from_str(&raw)
             .map_err(|_| CoreError::storage("Invalid stored character card"))?;
-        let data = card
-            .get("data")
-            .filter(|value| value.is_object())
-            .unwrap_or(&card);
+        let data = crate::card::parse::card_fields(&card);
         Ok(data
             .pointer("/extensions/depth_prompt/prompt")
             .and_then(serde_json::Value::as_str)

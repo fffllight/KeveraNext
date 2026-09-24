@@ -32,8 +32,21 @@ test('outlet entries stay out of every injection slot and serve the outlet macro
   const outlets = {macro_outlets:result.outlets};
   assert.equal(evaluateClassicMacros('A{{outlet::main}}B',outlets,variables).text,'AOUTLET_ONE\nOUTLET_TWOB');
   assert.equal(evaluateClassicMacros('{{outlet::absent}}',outlets,variables).text,'');
+  assert.equal(evaluateClassicMacros('{{outlet::toString}}|{{outlet::__proto__}}',outlets,variables).text,'|');
   // A position Kevera does not implement still fails instead of guessing.
   assert.throws(() => scanWorldbooks({entries:[entry({position:8})]},[],'input',4000,sub,[],previewTextTokens), /tavern_unsupported/);
+});
+
+test('outlet names matching object prototype properties remain addressable', () => {
+  const variables = {chat:{},global:{}};
+  const result = scanWorldbooks({entries:[
+    entry({uid:1,constant:true,position:7,outletName:'__proto__',content:'SPECIAL'}),
+    entry({uid:2,constant:true,position:7,outletName:'__proto__',content:'SECOND'}),
+  ]},[],'input',4000,text => text,[],previewTextTokens);
+  assert.equal(Object.hasOwn(result.outlets,'__proto__'),true);
+  assert.equal(result.outlets.__proto__,'SPECIAL\nSECOND');
+  const outlets = JSON.parse(JSON.stringify(result.outlets));
+  assert.equal(evaluateClassicMacros('{{outlet::__proto__}}',{macro_outlets:outlets},variables).text,'SPECIAL\nSECOND');
 });
 
 test('worldbook selective matching and overflow preserve macro order and explicit limits', () => {
@@ -79,6 +92,52 @@ test('worldbook selective matching and overflow preserve macro order and explici
   assert.equal(overridden.variables.chat.committed,1);
 });
 
+test('worldbook key regexes reject patterns that can block the Web scan', () => {
+  const scanKey = values => scanWorldbooks({ entries: [entry(values)] }, [], 'short input', 4000,
+    text => text, [], previewTextTokens);
+  assert.throws(() => scanKey({ key: ['/^(a+)+$/'] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: ['/^(.|a)+b$/'] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: [String.raw`/^(?:\d|[0-9])+b$/`] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: [String.raw`/^(?:\w|[A-Za-z0-9_])+b$/`] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: [String.raw`/^(?:[\w]|[A-Za-z0-9_])+b$/`] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: [String.raw`/^(?:a|[\x61])+b$/`] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: ['/^(?:[^a]|b)+z$/'] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: ['/^(?:[^a]|b)+z$/i'] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: [String.raw`/^(?:-|[\-])+z$/`] }), /tavern_unsafe_regex: worldbook key/);
+  assert.throws(() => scanKey({ key: ['input'], keysecondary: ['/^(a+)+$/'] }),
+    /tavern_unsafe_regex: worldbook key/);
+  assert.equal(scanKey({ key: ['/input/'] }).before, 'content');
+});
+
+test('blank worldbook keys do not activate an entry', () => {
+  const substitute = text => text;
+  const entries = [entry({ key: ['   '], content: 'WRONG' }),
+    entry({ uid: 2, key: ['KEY'], keysecondary: ['   '], content: 'ALSO WRONG' })];
+  const result = scanWorldbooks({ entries }, [{ role: 'user', scan: 'User: unrelated' }],
+    'KEY input', 4000, substitute, [], previewTextTokens);
+  assert.equal(result.before, '');
+  assert.deepEqual(result.activated, []);
+});
+
+test('worldbook name matching follows the include_names setting', () => {
+  const snapshot = { messages: [], macro_environment: { user: 'User', char: 'Character' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } },
+    worldbooks: { settings: { data: { ...defaultSettings, include_names: false } },
+      entries: [entry({ key: ['User'], content: 'NAME_MATCH' })] } };
+  const context = { snapshot, history: [{ id: 'old', role: 'user', name: 'User', content: 'ordinary' }],
+    settings: {}, user_input: 'unrelated', include_history: false, history_budget: 400,
+    worldbook_context: 4096, worldbook_slots: [] };
+  const prepare = () => JSON.parse(prepareHistoryPreview(JSON.stringify(context)));
+  assert.equal(prepare().worldbook.before, '');
+  snapshot.worldbooks.settings.data.include_names = true;
+  assert.equal(prepare().worldbook.before, 'NAME_MATCH');
+  context.options = { overrides: { chat_history: { prompts: [{ role: 'user', content: 'ordinary' }] } } };
+  snapshot.worldbooks.settings.data.include_names = false;
+  assert.equal(prepare().worldbook.before, '');
+  snapshot.worldbooks.settings.data.include_names = true;
+  assert.equal(prepare().worldbook.before, 'NAME_MATCH');
+});
+
 test('actual helper conversion and CRUD use ordered revisions and refresh a real editor callback', async () => {
   const context = {window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
@@ -110,6 +169,13 @@ test('actual helper conversion and CRUD use ordered revisions and refresh a real
   });
   assert.equal(await api.createWorldbook('Book',[{uid:7,name:'One',strategy:{type:'selective',keys:[/K.Y/i]},content:'first'},{uid:7,content:'second'}]),true);
   assert.equal(await api.createWorldbook('Book'),false);
+  const imported = books.get('Book').data.entries[7];
+  imported.futureField = { keep: true };
+  imported.useProbability = false;
+  imported.probability = 37;
+  imported.delayUntilRecursion = true;
+  imported.sticky = 0;
+  imported.role = null;
   const read = await api.getWorldbook('Book');
   assert.equal(read[0].strategy.keys[0].toString(),'/K.Y/i');
   const legacy = await api.getLorebookEntries('Book', {filter:{comment:'On',keys:['/K.Y/i']}});
@@ -130,6 +196,13 @@ test('actual helper conversion and CRUD use ordered revisions and refresh a real
   assert.notEqual(read[0].uid,read[1].uid);
   assert.equal(read[1].strategy.type,'constant');
   await api.updateWorldbookWith('Book',async entries => {entries[0].content='edited';return entries;},{render:'immediate'});
+  const savedEntry = books.get('Book').data.entries[7];
+  assert.deepEqual(savedEntry.futureField, { keep: true });
+  assert.equal(savedEntry.useProbability, false);
+  assert.equal(savedEntry.probability, 37);
+  assert.equal(savedEntry.delayUntilRecursion, true);
+  assert.equal(savedEntry.sticky, 0);
+  assert.equal(savedEntry.role, null);
   const appended = await api.createWorldbookEntries('Book',[{content:'added'}]);
   assert.equal(appended.new_entries[0].content,'added');
   const removed = await api.deleteWorldbookEntries('Book',entry => entry.content === 'second');
@@ -141,6 +214,207 @@ test('actual helper conversion and CRUD use ordered revisions and refresh a real
   assert.equal(refreshed,4);
   assert.ifError(listenerFailure);
   assert.deepEqual(savedEvents,['Book','Book','Book','Book']);
+});
+
+test('replacing a worldbook retains raw fields for an existing entry UID', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const books = new Map(); let revision = 0;
+  const metadata = () => ({ settings: { revision: 's', data: defaultSettings }, names: [...books.keys()], bindings: {} });
+  const send = async (_method, { command }) => {
+    const previous = books.get(command.name);
+    if (command.type === 'get') return { result: previous, metadata: metadata() };
+    const book = { name: command.name, revision: String(++revision), data: command.data };
+    books.set(command.name, book);
+    return { result: { created: !previous, book }, metadata: metadata() };
+  };
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() },
+    { ensureReady() {}, enqueue: work => work() }, send, () => {}, lodash).api;
+  await api.createWorldbook('Book', [{ uid: 1, content: 'old' }]);
+  const raw = books.get('Book').data.entries[1];
+  raw.futureField = { keep: true };
+  raw.useProbability = false;
+  raw.probability = 37;
+  raw.delayUntilRecursion = true;
+  const edited = await api.getWorldbook('Book');
+  edited[0].content = 'updated';
+  await api.replaceWorldbook('Book', edited);
+  assert.deepEqual(books.get('Book').data.entries[1].futureField, { keep: true });
+  assert.equal(books.get('Book').data.entries[1].useProbability, false);
+  assert.equal(books.get('Book').data.entries[1].probability, 37);
+  assert.equal(books.get('Book').data.entries[1].delayUntilRecursion, true);
+  edited[0].content = 'newer';
+  await api.createOrReplaceWorldbook('Book', edited);
+  assert.equal(books.get('Book').data.entries[1].content, 'newer');
+  assert.deepEqual(books.get('Book').data.entries[1].futureField, { keep: true });
+  assert.equal(books.get('Book').data.entries[1].useProbability, false);
+  assert.equal(books.get('Book').data.entries[1].probability, 37);
+  assert.equal(books.get('Book').data.entries[1].delayUntilRecursion, true);
+  edited[0].probability = 68;
+  edited[0].recursion.delay_until = 3;
+  await api.replaceWorldbook('Book', edited);
+  assert.equal(books.get('Book').data.entries[1].useProbability, true);
+  assert.equal(books.get('Book').data.entries[1].probability, 68);
+  assert.equal(books.get('Book').data.entries[1].delayUntilRecursion, 3);
+});
+
+test('a duplicate worldbook UID does not take a later entry’s unique UID', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = { settings: { revision: 's0', data: defaultSettings }, names: [], bindings: {} };
+  const queue = { ensureReady() {}, enqueue: work => work() };
+  let saved;
+  const send = async (_method, { command }) => {
+    saved = Object.values(command.data.entries);
+    return { result: { created: true, book: { data: command.data } }, metadata };
+  };
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata }, queue, send, () => {}, lodash).api;
+  await api.createWorldbook('Book', [
+    { uid: 1, name: 'First' }, { uid: 1, name: 'Duplicate' }, { uid: 2, name: 'Later' },
+  ]);
+  assert.equal(saved.find(value => value.comment === 'Later').uid, 2);
+  assert.equal(new Set(saved.map(value => value.uid)).size, 3);
+});
+
+test('worldbook entry creation captures caller values before its pending read', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  let book = { name: 'Book', revision: 'r0', data: { entries: {} } };
+  const metadata = () => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {} });
+  let startRead, releaseRead;
+  const reading = new Promise(resolve => { startRead = resolve; });
+  const gate = new Promise(resolve => { releaseRead = resolve; });
+  let firstRead = true;
+  const send = async (_method, { command }) => {
+    if (command.type === 'get' && firstRead) { firstRead = false; startRead(); await gate; }
+    if (command.type === 'save') book = { name: 'Book', revision: 'r1', data: command.data };
+    return { result: command.type === 'save' ? { book, created: false } : book, metadata: metadata() };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() }, queue, send, () => {}, lodash).api;
+  const values = [{ content: 'original' }];
+  const creating = api.createWorldbookEntries('Book', values);
+  await reading;
+  values[0].content = 'later'; values.push({ content: 'extra' });
+  releaseRead();
+  const created = await creating;
+  assert.deepEqual(Array.from(created.new_entries, entry => entry.content), ['original']);
+  assert.deepEqual(Object.values(book.data.entries).map(entry => entry.content), ['original']);
+});
+
+test('worldbook entry creation reports only entries saved by its own request', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  let book = { name: 'Book', revision: 'r0', data: { entries: {} } };
+  let revision = 0;
+  const metadata = () => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {} });
+  const send = async (_method, { command }) => {
+    if (command.type === 'save') book = { name: 'Book', revision: `r${++revision}`, data: command.data };
+    return { result: command.type === 'save' ? { book, created: false } : book, metadata: metadata() };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const runtime = context.KeveraRuntime;
+  const api = runtime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() }, queue, send, () => {}, lodash).api;
+  let nested = false;
+  runtime.eventSource.on('worldinfo_updated', async () => {
+    if (nested) return;
+    nested = true;
+    await api.createWorldbookEntries('Book', [{ content: 'listener' }]);
+  });
+  const created = await api.createWorldbookEntries('Book', [{ content: 'requested' }]);
+  assert.deepEqual(Array.from(created.new_entries, value => value.content), ['requested']);
+  assert.deepEqual((await api.getWorldbook('Book')).map(value => value.content), ['requested', 'listener']);
+});
+
+test('same-worldbook updates retain concurrent additions and settle nested async calls', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  let book = { name: 'Book', revision: 'r0', data: { entries: {} } };
+  let revision = 0;
+  const metadata = () => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {} });
+  const send = async (_method, { command }) => {
+    if (command.type === 'get') return { result: structuredClone(book), metadata: metadata() };
+    assert.equal(command.type, 'save');
+    if (command.expected !== book.revision) throw new Error('tavern_conflict: stale worldbook revision');
+    book = { name: 'Book', revision: `r${++revision}`, data: command.data };
+    return { result: { book: structuredClone(book), created: false }, metadata: metadata() };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() }, queue, send, () => {}, lodash).api;
+  const results = await Promise.all([
+    api.createWorldbookEntries('Book', [{ content: 'first' }]),
+    api.createWorldbookEntries('Book', [{ content: 'second' }]),
+  ]);
+  assert.deepEqual(results.map(result => result.new_entries[0].content), ['first', 'second']);
+  assert.deepEqual((await api.getWorldbook('Book')).map(value => value.content), ['first', 'second']);
+  const rejected = api.updateWorldbookWith('Book', () => { throw new Error('updater failed'); });
+  const resumed = api.createWorldbookEntries('Book', [{ content: 'third' }]);
+  await assert.rejects(rejected, /updater failed/);
+  assert.deepEqual(Array.from((await resumed).new_entries, value => value.content), ['third']);
+  let timeout;
+  try {
+    await assert.rejects(Promise.race([
+      api.updateWorldbookWith('Book', async values => {
+        await api.createWorldbookEntries('Book', [{ content: 'nested' }]);
+        return values;
+      }),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('nested update stalled')), 300); }),
+    ]), /stale worldbook revision/);
+  } finally { clearTimeout(timeout); }
+  assert.deepEqual((await api.getWorldbook('Book')).map(value => value.content), ['first', 'second', 'third', 'nested']);
+});
+
+test('legacy lorebook read uses the filter supplied before its pending read', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = { settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {} };
+  const book = { name: 'Book', revision: 'r0', data: { entries: {
+    1: entry({ uid: 1, comment: 'One' }), 2: entry({ uid: 2, comment: 'Two' }),
+  } } };
+  let started, release;
+  const reading = new Promise(resolve => { started = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const send = async () => { started(); await gate; return { result: book, metadata }; };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const api = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata }, queue, send, () => {}, lodash).api;
+  const filter = { comment: 'One' };
+  const pending = api.getLorebookEntries('Book', { filter });
+  await reading;
+  filter.comment = 'Two';
+  release();
+  assert.deepEqual(Array.from(await pending, value => value.comment), ['One']);
+});
+
+test('loadWorldInfo observes a worldbook created earlier in the shared queue', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const books = new Map();
+  const metadata = () => ({ settings: { revision: 's0', data: defaultSettings }, names: [...books.keys()], bindings: {} });
+  const send = async (_method, { command }) => {
+    if (command.type === 'save') {
+      const book = { name: command.name, revision: 'r1', data: command.data };
+      books.set(command.name, book);
+      return { result: { created: true, book }, metadata: metadata() };
+    }
+    assert.equal(command.type, 'get');
+    return { result: books.get(command.name), metadata: metadata() };
+  };
+  const queue = createTavernVariables({}, [], send, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata() },
+    queue, send, () => {}, lodash);
+  const creating = host.api.createWorldbook('New');
+  const loading = host.loadWorldInfo('New');
+  assert.equal(await creating, true);
+  const loaded = await loading;
+  assert.ok(loaded);
+  assert.deepEqual(Object.keys(loaded.entries), []);
 });
 
 test('worldbook depth groups preserve helper reverse insertion and macro phases with character notes', () => {
@@ -165,8 +439,9 @@ test('worldbook depth groups preserve helper reverse insertion and macro phases 
   assert.equal(withoutWorldDepth.variables.chat.stage,1);
   assert.equal(snapshot.variables.chat.variables_json,JSON.stringify({deferred:'{{incvar::stage}}'}));
   assert.deepEqual(run({include_history:false}).variables,{});
-  assert.equal(run({history_budget:16}).error,'prompt_budget_exceeded');
-  assert.equal(run({history_budget:16}).variables.chat.stage,3);
+  const tight=run({history_budget:15});
+  assert.deepEqual(tight.messages.map(message=>message.content),['same\n1\n3','INPUT','2']);
+  assert.equal(tight.variables.chat.stage,3);
   // Role messages are inserted into reverse history as system/user/assistant.
   snapshot.depth_prompt=null;
   snapshot.worldbooks.entries=[0,1,2].map(role=>entry({uid:role,constant:true,position:4,depth:0,role,content:String(role)}));
@@ -193,8 +468,30 @@ test('recursive scanning honors budget, max steps and recursion flags from real 
   assert.equal(values[1].content,'LAST');
 });
 
+test('scan depth zero still scans content activated by recursion', () => {
+  const values = [
+    entry({ uid: 1, constant: true, order: 100, content: 'CHAIN' }),
+    entry({ uid: 2, key: ['CHAIN'], scanDepth: 0, order: 50, content: 'LINKED' }),
+    entry({ uid: 3, key: ['INPUT'], scanDepth: 0, order: 10, content: 'UNEXPECTED' }),
+    entry({ uid: 4, key: ['INPUT'], order: 5, content: 'DIRECT' }),
+  ];
+  const history = [{ role: 'user', scan: 'INPUT' }];
+  const run = scanDepth => scanWorldbooks({ entries: values,
+    settings: { data: { ...defaultSettings, recursive: true, scan_depth: scanDepth } } },
+  history, 'INPUT', 4096, text => text, [], previewTextTokens);
+  assert.equal(run(0).before, 'LINKED\nCHAIN');
+  assert.equal(run(2).before, 'DIRECT\nLINKED\nCHAIN');
+  const snapshot = { messages: [], macro_environment: { user: 'User', char: 'Character' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } },
+    worldbooks: { settings: { data: { ...defaultSettings, recursive: true, scan_depth: 0 } }, entries: values } };
+  const prepared = JSON.parse(prepareHistoryPreview(JSON.stringify({ snapshot, history: [], settings: {},
+    user_input: 'INPUT', include_history: false, history_budget: 100, worldbook_context: 4096,
+    worldbook_slots: ['before'] })));
+  assert.equal(prepared.worldbook.before, 'LINKED\nCHAIN');
+});
+
 test('legacy settings are synchronous while ordered receipts preserve later edits and binding revisions', async () => {
-  const context={window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
+  const context={window:new EventTarget(),Event,EventTarget,console,TextEncoder,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
   const lodash=createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const state={settings:{revision:'s0',data:structuredClone(defaultSettings)},names:['Book'],bindings:{global:{revision:'g0',data:{names:[]}}}};
@@ -216,11 +513,63 @@ test('legacy settings are synchronous while ordered receipts preserve later edit
   assert.equal(host.api.getLorebookSettings().context_percentage,100);
   assert.throws(()=>host.api.setLorebookSettings({include_names:true}),/tavern_unsupported/);
   assert.equal(host.api.getLorebookSettings().include_names,false);
+  assert.throws(()=>host.api.setLorebookSettings({toString:'invalid'}),/tavern_unsupported/);
+  await queue.flush();
+  assert.equal(calls.length,2);
+});
+
+test('duplicate global lorebooks reject before poisoning the shared settings queue', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, TextEncoder, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const state = { settings: { revision: 's0', data: structuredClone(defaultSettings) }, names: ['Book'],
+    bindings: { global: { revision: 'g0', data: { names: [] } } } };
+  const calls = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: state }, queue,
+    async (_method, { command }) => {
+      calls.push(command);
+      if (new Set(command.global_names).size !== command.global_names.length) throw new Error('duplicate binding');
+      state.settings = { revision: 's1', data: command.data };
+      state.bindings.global = { revision: 'g1', data: { names: command.global_names } };
+      return { result: {}, metadata: structuredClone(state) };
+    }, () => {}, lodash);
+  assert.throws(() => host.api.setLorebookSettings({ selected_global_lorebooks: ['Book', 'Book'] }), /duplicate/i);
+  assert.deepEqual(host.api.getLorebookSettings().selected_global_lorebooks, []);
+  host.api.setLorebookSettings({ selected_global_lorebooks: ['Book'] });
+  await queue.flush();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(host.api.getLorebookSettings().selected_global_lorebooks, ['Book']);
+});
+
+test('oversized global lorebook settings reject before poisoning the shared queue', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, TextEncoder, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const names = Array.from({ length: 25000 }, (_, index) => `Book-${index}-${'界'.repeat(140)}`);
+  const state = { settings: { revision: 's0', data: structuredClone(defaultSettings) }, names,
+    bindings: { global: { revision: 'g0', data: { names: [] } } } };
+  const calls = []; const errors = [];
+  const queue = createTavernVariables({}, [], assert.fail, error => errors.push(error), lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: state }, queue,
+    async (_method, { command }) => {
+      calls.push(command);
+      if (Buffer.byteLength(JSON.stringify(command)) > 10 * 1024 * 1024) throw new Error('prompt_expansion_limit');
+      state.settings = { revision: 's1', data: command.data };
+      return { result: {}, metadata: structuredClone(state) };
+    }, () => {}, lodash);
+  assert.throws(() => host.api.setLorebookSettings({ selected_global_lorebooks: names }), /prompt_expansion_limit/);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(host.api.getLorebookSettings().selected_global_lorebooks, []);
+  host.api.setLorebookSettings({ recursive: true });
+  await queue.flush();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(errors, []);
 });
 
 
 test('a queued legacy settings edit cannot borrow a foreign revision from a preceding read', async () => {
-  const context={window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
+  const context={window:new EventTarget(),Event,EventTarget,console,TextEncoder,setTimeout,clearTimeout};
   runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
   const lodash=createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const state={settings:{revision:'s0',data:structuredClone(defaultSettings)},names:['Book'],bindings:{global:{revision:'g0',data:{names:[]}}}};
@@ -240,6 +589,129 @@ test('a queued legacy settings edit cannot borrow a foreign revision from a prec
   assert.equal(state.settings.data.context_percentage,50);
   assert.equal(state.settings.data.recursive,false);
   assert.equal(errors.length,1);
+});
+
+test('a queued character lorebook rebind cannot target a newly selected character', async () => {
+  const context={window:new EventTarget(),Event,EventTarget,console,setTimeout,clearTimeout};
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js',import.meta.url),'utf8'),context);
+  const lodash=createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata=owner=>({settings:{revision:'s0',data:defaultSettings},names:['Book'],bindings:{
+    global:{owner:'global',revision:'g0',data:{names:[]}},
+    chat:{owner:'chat',revision:'c0',data:{name:null}},
+    character:{owner,revision:'r0',data:{primary:null,additional:[]}},
+  }});
+  const calls=[];let release;const gate=new Promise(resolve=>release=resolve);
+  const queue=createTavernVariables({},[],assert.fail,assert.fail,lodash);
+  const host=context.KeveraRuntime.initializeWorldbooks({epoch:'e',worldbooks:metadata('character:old')},queue,
+    async (_method,args)=>{calls.push(structuredClone(args.command));return {result:{},metadata:metadata('character:new')};},()=>{},lodash);
+  queue.enqueue(()=>gate);
+  const stale=host.api.rebindCharWorldbooks('current',{primary:'Book',additional:[]});
+  host.replaceSnapshot(metadata('character:new'));
+  release();
+  await assert.rejects(stale,/tavern_conflict/);
+  assert.equal(calls.length,0);
+  await host.api.rebindCharWorldbooks('current',{primary:'Book',additional:[]});
+  assert.equal(calls.length,1);
+});
+
+test('a queued lorebook rebind cannot borrow an external revision of the same binding', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = revision => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {
+    character: { owner: 'character:c', revision, data: { primary: null, additional: [] } },
+  } });
+  const calls = []; let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata('r0') }, queue,
+    async (_method, args) => { calls.push(structuredClone(args.command)); return { result: {}, metadata: metadata('r2') }; },
+    () => {}, lodash);
+  queue.enqueue(() => gate);
+  const stale = host.api.rebindCharWorldbooks('current', { primary: 'Book', additional: [] });
+  host.replaceSnapshot(metadata('r1'));
+  release();
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.equal(calls.length, 0);
+});
+
+test('a queued lorebook rebind cannot borrow an external revision from a preceding read', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = revision => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {
+    character: { owner: 'character:c', revision, data: { primary: null, additional: [] } },
+  } });
+  const calls = [];
+  let releaseRead;
+  const readGate = new Promise(resolve => { releaseRead = resolve; });
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata('r0') }, queue,
+    async (_method, args) => {
+      calls.push(args.command.type);
+      if (args.command.type === 'get') {
+        await readGate;
+        return { result: { data: { entries: {} } }, metadata: metadata('foreign') };
+      }
+      return { result: {}, metadata: metadata('r2') };
+    }, () => {}, lodash);
+  const reading = host.api.getWorldbook('Book');
+  const stale = host.api.rebindCharWorldbooks('current', { primary: 'Book', additional: [] });
+  releaseRead();
+  await reading;
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.deepEqual(calls, ['get']);
+});
+
+test('a queued lorebook rebind cannot borrow a foreign revision from a settings receipt', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, TextEncoder, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = (revision, settingRevision = 's0', recursive = false) => ({
+    settings: { revision: settingRevision, data: { ...defaultSettings, recursive } }, names: ['Book'], bindings: {
+      global: { owner: 'global', revision: 'g0', data: { names: [] } },
+      character: { owner: 'character:c', revision, data: { primary: null, additional: [] } },
+    },
+  });
+  const calls = [];
+  let releaseSettings;
+  const settingsGate = new Promise(resolve => { releaseSettings = resolve; });
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata('r0') }, queue,
+    async (_method, args) => {
+      calls.push(args.command.type);
+      if (args.command.type === 'settings') {
+        await settingsGate;
+        return { result: {}, metadata: metadata('foreign', 's1', true) };
+      }
+      return { result: {}, metadata: metadata('r2', 's1', true) };
+    }, () => {}, lodash);
+  host.api.setLorebookSettings({ recursive: true });
+  const stale = host.api.rebindCharWorldbooks('current', { primary: 'Book', additional: [] });
+  releaseSettings();
+  await assert.rejects(stale, /tavern_conflict/);
+  assert.deepEqual(calls, ['settings']);
+});
+
+test('queued local lorebook rebinds use their own preceding receipt', async () => {
+  const context = { window: new EventTarget(), Event, EventTarget, console, setTimeout, clearTimeout };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const metadata = revision => ({ settings: { revision: 's0', data: defaultSettings }, names: ['Book'], bindings: {
+    character: { owner: 'character:c', revision, data: { primary: null, additional: [] } },
+  } });
+  const revisions = [];
+  const queue = createTavernVariables({}, [], assert.fail, assert.fail, lodash);
+  const host = context.KeveraRuntime.initializeWorldbooks({ epoch: 'e', worldbooks: metadata('r0') }, queue,
+    async (_method, args) => {
+      revisions.push(args.command.revision);
+      return { result: {}, metadata: metadata(`r${revisions.length}`) };
+    }, () => {}, lodash);
+  await Promise.all([
+    host.api.rebindCharWorldbooks('current', { primary: 'Book', additional: [] }),
+    host.api.rebindCharWorldbooks('current', { primary: null, additional: ['Book'] }),
+  ]);
+  assert.deepEqual(revisions, ['r0', 'r1']);
 });
 
 
@@ -273,6 +745,23 @@ test('loaded lore groups expose real bound entries and listener removals reach t
   const prepared = JSON.parse(prepareHistoryPreview(JSON.stringify({snapshot,history:[],settings:{},user_input:'',include_history:false,
     history_budget:100,worldbook_context:4000,worldbook_slots:['before'],worldbook_removed:removed})));
   assert.equal(prepared.worldbook.before,'SELECTED\nCHAT\nCHAR');
+});
+
+test('loaded lore listeners cannot silently change entry data or ordering', async () => {
+  for (const edit of [
+    lores => { lores.globalLore[0].content = 'CHANGED'; },
+    lores => { lores.globalLore[0] = { ...lores.globalLore[0], content: 'CHANGED' }; },
+    lores => { lores.globalLore.reverse(); },
+    lores => { lores.globalLore.push({ ...lores.globalLore[0], uid: 3 }); },
+  ]) {
+    const context = { window: new EventTarget(), Event, EventTarget, ErrorEvent: HostErrorEvent, console, setTimeout, clearTimeout };
+    runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-host/runtime.js', import.meta.url), 'utf8'), context);
+    const host = context.KeveraRuntime;
+    const store = { entries: [entry({ uid: 1 }), entry({ uid: 2 })],
+      bindings: { global: { data: { names: ['Book'] } } } };
+    host.eventSource.on('worldinfo_entries_loaded', edit);
+    await assert.rejects(host.notifyWorldbookEntriesLoaded(store), /tavern_unsupported: worldbook entry mutation/);
+  }
 });
 
 test('the scan reports its real activation and the host publishes it before the provider', async () => {

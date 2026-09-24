@@ -52,9 +52,37 @@ fn template() -> Value {
 }
 
 pub(super) fn normalize(data: &mut Value) -> Result<(), CoreError> {
-    if data.to_string().len() > crate::preset::MAX_PRESET_BYTES {
+    let mut size = data.to_string().len();
+    if size > crate::preset::MAX_PRESET_BYTES {
         return Err(CoreError::prompt_expansion_limit());
     }
+    let active = data
+        .get("entries")
+        .and_then(Value::as_object)
+        .ok_or_else(|| CoreError::invalid_input("Worldbook entries must be an object"))?
+        .keys()
+        .cloned()
+        .collect::<std::collections::HashSet<_>>();
+    if let Some(original) = data
+        .get_mut("originalData")
+        .and_then(|value| value.get_mut("entries"))
+        .and_then(Value::as_array_mut)
+    {
+        let previous = std::mem::take(original);
+        for (index, mut entry) in previous.into_iter().enumerate() {
+            let uid = entry.get("id").cloned().unwrap_or_else(|| json!(index));
+            if uid
+                .as_u64()
+                .is_some_and(|uid| active.contains(&uid.to_string()))
+            {
+                if entry.get("id").is_none() {
+                    entry["id"] = uid;
+                }
+                original.push(entry);
+            }
+        }
+    }
+    size = data.to_string().len();
     let entries = data
         .get_mut("entries")
         .and_then(Value::as_object_mut)
@@ -64,8 +92,19 @@ pub(super) fn normalize(data: &mut Value) -> Result<(), CoreError> {
         let entry = entry
             .as_object_mut()
             .ok_or_else(|| CoreError::invalid_input("Worldbook entry must be an object"))?;
+        let previous_size = serde_json::to_string(&*entry)
+            .map_err(|_| CoreError::internal("Invalid worldbook entry JSON"))?
+            .len();
         for (key, value) in defaults.as_object().unwrap() {
             entry.entry(key).or_insert_with(|| value.clone());
+        }
+        // Sparse input can expand past the limit as defaults are filled in.
+        size += serde_json::to_string(&*entry)
+            .map_err(|_| CoreError::internal("Invalid worldbook entry JSON"))?
+            .len()
+            - previous_size;
+        if size > crate::preset::MAX_PRESET_BYTES {
+            return Err(CoreError::prompt_expansion_limit());
         }
         // JS enumerates these object keys numerically; larger property keys
         // require insertion-order storage that this library does not implement.
@@ -184,7 +223,11 @@ pub(super) fn from_character_book(book: &Value) -> Result<Value, CoreError> {
         value["extensions"] = extension
             .as_object()
             .map_or_else(|| json!({}), |value| json!(value));
-        output.insert(id.to_string(), value);
+        if output.insert(id.to_string(), value).is_some() {
+            return Err(CoreError::tavern_unsupported(
+                "Duplicate embedded worldbook identity",
+            ));
+        }
     }
     let mut result = json!({"entries":output,"originalData":book});
     normalize(&mut result)?;
@@ -228,6 +271,10 @@ pub(super) fn binding_names(scope: &str, data: &Value) -> Result<Vec<String>, Co
                 );
             }
         }
+    }
+    let mut unique = std::collections::HashSet::new();
+    if names.iter().any(|name| !unique.insert(name)) {
+        return Err(CoreError::invalid_input("Duplicate bound worldbook name"));
     }
     Ok(names)
 }
@@ -294,4 +341,69 @@ pub(super) fn to_character_book(name: &str, data: &Value) -> Value {
     book["name"] = json!(name);
     book["entries"] = json!(entries);
     book
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalization_rejects_expansion_beyond_worldbook_limit() {
+        let entries = (0..15_000)
+            .map(|id| (id.to_string(), json!({"uid":id})))
+            .collect::<serde_json::Map<_, _>>();
+        let mut book = json!({"entries":entries});
+        assert!(book.to_string().len() < crate::preset::MAX_PRESET_BYTES);
+        assert_eq!(
+            normalize(&mut book).unwrap_err().code,
+            "prompt_expansion_limit"
+        );
+    }
+
+    #[test]
+    fn embedded_book_rejects_an_explicit_id_colliding_with_an_implicit_index() {
+        let book = json!({"entries":[
+            {"id":1,"content":"first"},
+            {"content":"second"}
+        ]});
+        assert_eq!(
+            from_character_book(&book).unwrap_err().code,
+            "tavern_unsupported"
+        );
+    }
+
+    #[test]
+    fn deleted_embedded_entry_does_not_give_its_unknown_fields_to_a_reused_uid() {
+        let imported = json!({"name":"Book","entries":[
+            {"id":7,"content":"old","future_field":"belongs to old entry"}
+        ]});
+        let mut data = from_character_book(&imported).unwrap();
+        data["entries"].as_object_mut().unwrap().remove("7");
+        normalize(&mut data).unwrap();
+
+        let mut replacement = template();
+        replacement["uid"] = json!(7);
+        replacement["content"] = json!("new");
+        data["entries"]["7"] = replacement;
+        normalize(&mut data).unwrap();
+
+        let exported = to_character_book("Book", &data);
+        assert_eq!(exported["entries"][0]["content"], "new");
+        assert!(exported["entries"][0].get("future_field").is_none());
+    }
+
+    #[test]
+    fn deleting_an_implicit_id_keeps_the_remaining_entry_identity_and_unknown_fields() {
+        let imported = json!({"name":"Book","entries":[
+            {"content":"removed","future_field":"removed"},
+            {"content":"kept","future_field":"kept"}
+        ]});
+        let mut data = from_character_book(&imported).unwrap();
+        data["entries"].as_object_mut().unwrap().remove("0");
+        normalize(&mut data).unwrap();
+
+        let exported = to_character_book("Book", &data);
+        assert_eq!(exported["entries"][0]["id"], 1);
+        assert_eq!(exported["entries"][0]["future_field"], "kept");
+    }
 }

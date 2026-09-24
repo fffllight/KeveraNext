@@ -14,6 +14,21 @@ function stampOverrides(seed, time) {
   return overrides;
 }
 
+function textSnapshot(snapshot, variables, regexes) {
+  return {
+    conversation_id: snapshot.conversation_id,
+    macro_environment: snapshot.macro_environment,
+    messages: snapshot.messages,
+    depth_prompt: snapshot.depth_prompt,
+    creator_notes: snapshot.creator_notes,
+    character_version: snapshot.character_version,
+    greetings: snapshot.greetings,
+    host_budget: snapshot.host_budget,
+    outlets: snapshot.outlets,
+    variables, regexes,
+  };
+}
+
 function textContext(snapshot, overrides = {}) {
   const environment = macroEnvironment(snapshot, overrides);
   const variables = Object.fromEntries(['chat', 'global'].map(scope =>
@@ -159,13 +174,16 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
     const examples = parseExamples(fields.dialogue_examples, snapshot.macro_environment.user, snapshot.macro_environment.char);
     const names = settings.names_behavior ?? 0;
     if (![-1, 0, 2].includes(names) && (include_history || names !== 1)) throw new Error('tavern_unsupported: completion message names');
+    const includeNames = snapshot.worldbooks?.settings?.data?.include_names === true;
+    const scanText = (role, content) => includeNames
+      ? `${snapshot.macro_environment[role === 'user' ? 'user' : 'char']}: ${content}` : content;
     let regexed = hasOverride ? historyOverride.prompts.map(message => ({id:null,source:'history_override',...message,
-      scan:`${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${message.content}`})) : history.map((message, index) => {
+      scan:scanText(message.role, message.content)})) : history.map((message, index) => {
       let content = getRegexedString(message.content, rules, message.role === 'user' ? 1 : 2,
         { isPrompt: true, depth: history.length - index - 1 }, substitute);
       if (names === 2 && message.role !== 'system') content = `${message.name}: ${content}`;
       return { id: message.id, role: message.role, content: content.replace(/\r/g, ''),
-        scan: `${snapshot.macro_environment[message.role === 'user' ? 'user' : 'char']}: ${content.replace(/\r/g, '')}` };
+        scan: scanText(message.role, content.replace(/\r/g, '')) };
     });
     if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0,options.max_chat_history).reverse();
     const { activated: worldbookActivated = [], outlets: worldbookOutlets = {}, ...worldbook } = scanWorldbooks(snapshot.worldbooks, regexed, user_input, worldbook_context, substitute, rules, tokens, worldbook_removed ?? []);
@@ -188,8 +206,10 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
     if (budget_exceeded || (remainingBudget !== null && remainingBudget < 0)) return result({error:'prompt_budget_exceeded'});
     if (!include_history || skip_history) return result({worldbook,outlets:worldbookOutlets,skip_history,fields,examples});
     const separator = substitute(settings.new_chat_prompt ?? '');
-    const capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
-    const candidates = input_inside_history ? [...regexed, {id:null,role:'user',content:user_input}] : regexed;
+    let capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
+    if (capacity < 0) return result({error:'prompt_budget_exceeded'});
+    const inputMessage = input_inside_history ? {id:null,role:'user',content:user_input} : null;
+    const candidates = inputMessage ? [...regexed, inputMessage] : regexed;
     const depthEntries = prepareDepthEntries(worldbook, note, depthText, substitute);
     candidates.reverse();
     let inserted = 0;
@@ -199,20 +219,24 @@ export function prepareHistory(serialized, tokens = globalThis.__keveraTextToken
       inserted += atDepth.length;
     }
     candidates.reverse();
-    const messages = [];
-    for (const message of candidates) {
-      const content = substitute(message.content);
-      if (tokens(content) > capacity) break;
-      const {scan, ...prepared} = message;
-      messages.push({...prepared,content});
-    }
-    // Upstream inspects the last item of its reverse-ordered oaiMessages array.
-    let empty_input = regexed[0]?.role === 'assistant' ? settings.send_if_empty ?? '' : '';
+    // Core has already reserved the current input, whether it occupies a
+    // separate prompt slot or this chat collection. ST admits chat from newest
+    // to oldest and charges each accepted message against the remaining budget.
+    let empty_input = !inputMessage && regexed.at(-1)?.role === 'assistant' ? settings.send_if_empty ?? '' : '';
     if (tokens(empty_input) > capacity) empty_input = '';
-    const collectionTokens = tokens(separator) + tokens(empty_input) + messages.reduce((sum, message) => sum + tokens(message.content), 0);
-    if (remainingBudget !== null && collectionTokens + (input_inside_history ? 0 : tokens(user_input)) > remainingBudget) {
-      return result({error:'prompt_budget_exceeded'});
+    capacity -= tokens(empty_input);
+    const messages = [];
+    let inputIncluded = !inputMessage;
+    for (const message of [...candidates].reverse()) {
+      const content = substitute(message.content);
+      const cost = tokens(content) - (message === inputMessage ? tokens(user_input) : 0);
+      if (cost > capacity) break;
+      capacity -= cost;
+      if (message === inputMessage) inputIncluded = true;
+      const {scan, ...prepared} = message;
+      messages.unshift({...prepared,content});
     }
+    if (!inputIncluded) return result({error:'prompt_budget_exceeded'});
     return result({ separator, messages, empty_input, worldbook, outlets:worldbookOutlets, fields, examples });
   } catch (error) {
     // Earlier field/regex writes survive a later preparation error, including a
@@ -256,6 +280,7 @@ export function createHistoryPreparation(epoch, variables, send, loadEntries, no
     const context = await send('historyContext', {epoch, user_input, ordered_prompts, preparation});
     if (stopped()) throw new Error('generation_cancelled');
     context.worldbook_removed = await loadEntries(context.snapshot.worldbooks);
+    if (stopped()) throw new Error('generation_cancelled');
     variables.ensureReady();
     context.snapshot.variables = Object.fromEntries(['global', 'chat'].map(scope =>
       [scope, {variables_json:JSON.stringify(variables.api.getVariables({type:scope}))}]));
@@ -295,8 +320,7 @@ export function createInputPreparation(snapshot, variables, send, getRegexes) {
     const values = Object.fromEntries(['global', 'chat'].map(scope =>
       [scope, {variables_json: JSON.stringify(variables.api.getVariables({type: scope}))}]));
     const result = JSON.parse(prepare(JSON.stringify({
-      snapshot: {macro_environment: snapshot.macro_environment, messages: snapshot.messages,
-        variables: values, regexes: getRegexes()},
+      snapshot: textSnapshot(snapshot, values, getRegexes()),
       text: user_input, sendIfEmpty: snapshot.send_if_empty ?? '',
     })));
     if (result.unsupported) throw new Error('tavern_unsupported: input macro dependency');
@@ -332,10 +356,8 @@ export function createOutputPreparation(snapshot, variables, send, getRegexes) {
     const finalInput = is_final ? text : '';
     const values = Object.fromEntries(['global', 'chat'].map(scope =>
       [scope, {variables_json: JSON.stringify(variables.api.getVariables({type: scope}))}]));
-    const result = JSON.parse(prepareOutput(JSON.stringify({snapshot: {
-      macro_environment:snapshot.macro_environment, messages:snapshot.messages,
-      variables:values, regexes:getRegexes(),
-    }, text:finalInput, delta, is_final})));
+    const result = JSON.parse(prepareOutput(JSON.stringify({snapshot:textSnapshot(snapshot, values, getRegexes()),
+      text:finalInput, delta, is_final})));
     const writes = Object.entries(result.variables).map(([scope, value]) =>
       [scope, variables.prepareWrite(value, {type: scope})]);
     for (const [, write] of writes) write.apply();

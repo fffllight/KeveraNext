@@ -40,7 +40,7 @@ export const eventSource = {
   once(event: string, listener: Listener) {
     const once = (...args: any[]) => {
       this.removeListener(event, once);
-      listener(...args);
+      return listener(...args);
     };
     once.original = listener;
     this.on(event, once);
@@ -56,7 +56,10 @@ export const eventSource = {
   emitAndWait(event: string, ...args: any[]) {
     check(event);
     for (const listener of [...(listeners.get(event) ?? [])]) {
-      try { listener(...args); } catch (error) { report(error); }
+      try {
+        const result = listener(...args);
+        if (result && typeof result.then === 'function') void Promise.resolve(result).catch(report);
+      } catch (error) { report(error); }
     }
   },
 };

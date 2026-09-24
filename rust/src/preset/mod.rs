@@ -43,6 +43,8 @@ pub struct CardPromptFields {
     /// Nothing in the request renders this, but ST's eager field pass evaluates
     /// it, so a write macro inside the notes still has to apply.
     pub creator_notes: String,
+    pub first_mes: String,
+    pub alternate_greetings: Vec<String>,
 }
 
 impl CardPromptFields {
@@ -54,7 +56,26 @@ impl CardPromptFields {
             mes_example: string(data, "mes_example"),
             system_prompt: string(data, "system_prompt"),
             post_history_instructions: string(data, "post_history_instructions"),
-            creator_notes: string(data, "creator_notes"),
+            creator_notes: {
+                let notes = string(data, "creator_notes");
+                if notes.is_empty() {
+                    string(data, "creatorcomment")
+                } else {
+                    notes
+                }
+            },
+            first_mes: string(data, "first_mes"),
+            alternate_greetings: data
+                .get("alternate_greetings")
+                .and_then(Value::as_array)
+                .map(|greetings| {
+                    greetings
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 }

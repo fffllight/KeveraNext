@@ -95,6 +95,70 @@ print('plain code');
     expect(html.last['html'], contains('<pre><code class="language-dart">'));
   });
 
+  test('HTML strings in fenced code do not become message documents', () {
+    final blocks = tavernMessageHtml('''
+```javascript
+const template = "<body>text</body>";
+```
+''');
+    expect(blocks, hasLength(1));
+    expect(blocks.single['isDocument'], isFalse);
+    expect(
+      blocks.single['html'],
+      contains('<pre><code class="language-javascript">'),
+    );
+    final document = tavernMessageHtml('''
+```html
+<!-- example -->
+<!doctype html><html><head></head><body>text</body></html>
+```
+''');
+    expect(document.single['isDocument'], isTrue);
+  });
+
+  test('longer closing fences still render HTML documents', () {
+    for (final marker in ['`', '~']) {
+      final blocks = tavernMessageHtml('''
+${List.filled(3, marker).join()}html
+<!doctype html><html><body>card</body></html>
+${List.filled(4, marker).join()}
+''');
+      expect(blocks, hasLength(1));
+      expect(blocks.single['isDocument'], isTrue, reason: marker);
+    }
+    final shortClose = tavernMessageHtml('''
+````html
+<!doctype html><html><body>card</body></html>
+```
+''');
+    expect(shortClose.single['isDocument'], isFalse);
+    final mixedClose = tavernMessageHtml('''
+```html
+<!doctype html><html><body>card</body></html>
+```~
+''');
+    expect(mixedClose.single['isDocument'], isFalse);
+  });
+
+  test('indented Markdown fences still render HTML documents', () {
+    for (var spaces = 1; spaces <= 3; spaces++) {
+      final indent = List.filled(spaces, ' ').join();
+      final blocks = tavernMessageHtml('''
+$indent```html
+<!doctype html><html><body>card</body></html>
+$indent```
+''');
+      expect(blocks, hasLength(1));
+      expect(blocks.single['isDocument'], isTrue, reason: '$spaces spaces');
+    }
+    final codeBlock = tavernMessageHtml('''
+    ```html
+<!doctype html><html><body>card</body></html>
+    ```
+''');
+    expect(codeBlock.single['isDocument'], isFalse);
+  });
+
   // Frames the incremental scan against the per-line rescan it replaced. Each
   // shape exercises a boundary the retention rule can get wrong.
   const shapes = <String, String>{

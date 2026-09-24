@@ -22,6 +22,7 @@ pub(crate) use prompt_hook::{PromptSettings, TavernPromptHook, TavernPromptHooks
 #[serde(deny_unknown_fields)]
 pub(crate) struct TavernGenerateOptions {
     pub generation_id: String,
+    pub run_id: String,
     #[serde(default)]
     pub user_input: String,
     pub ordered_prompts: Option<Vec<crate::prompt::tavern_raw::RawPrompt>>,
@@ -42,6 +43,7 @@ pub(crate) trait TavernGenerationSink: Send + Sync {
 
 pub(super) struct TavernSessionControl {
     conversation_id: String,
+    run_id: String,
     cancellation: CancellationToken,
     pending_output: Option<output_hook::PendingOutput>,
     output_failure: Option<CoreError>,
@@ -90,8 +92,8 @@ impl Drop for TavernGenerationSession {
     }
 }
 
-/// A configuration field that native assembly renders. The scan's own card-field
-/// pass is turned off on this path, so each text here has exactly one owner.
+/// A configuration field that native assembly renders or eagerly evaluates for
+/// macro effects. The scan's own card-field pass is turned off on this path.
 #[derive(Clone, Copy)]
 enum NativeMacroField {
     SystemPrompt,
@@ -106,9 +108,11 @@ enum NativeMacroField {
     CardExamples,
     CardSystemPrompt,
     CardInstructions,
-    /// Evaluated for its effects only: ST's eager card pass runs over the creator
-    /// notes although no request text renders them.
+    /// ST's eager card pass evaluates these fields even though the request does
+    /// not render them.
     CardCreatorNotes,
+    CardFirstGreeting,
+    CardAlternateGreeting,
 }
 
 /// The card fields win over the character record when a card is present, exactly
@@ -206,13 +210,34 @@ fn apply_native_macro_fields(
                     }
                 }
             }
-            // Effects only: no request text is written back for the creator notes.
-            NativeMacroField::CardCreatorNotes => {}
+            // Effects only: these card fields are not rendered into the request.
+            NativeMacroField::CardCreatorNotes
+            | NativeMacroField::CardFirstGreeting
+            | NativeMacroField::CardAlternateGreeting => {}
         }
     }
 }
 
 impl CoreInner {
+    pub(crate) fn load_tavern_macro_snapshot(
+        &self,
+        conversation_id: &str,
+        epoch: &str,
+    ) -> Result<Value, CoreError> {
+        let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
+        snapshot["host_budget"] = match self.get_prompt_budget()? {
+            Some(spec) => json!({
+                "max_prompt": spec
+                    .context_window_tokens
+                    .saturating_sub(spec.response_reserve_tokens),
+                "max_context": spec.context_window_tokens,
+                "max_response": spec.response_reserve_tokens,
+            }),
+            None => Value::Null,
+        };
+        Ok(snapshot)
+    }
+
     /// Native chat has no Web hook, so Core evaluates the same shared scan the
     /// helper raw path uses and hands its `before`/`after`/depth blocks to the
     /// existing assembly path: bound worldbook entries and the card's extension
@@ -290,10 +315,9 @@ impl CoreInner {
         commit_effects: bool,
         macro_stamp: &crate::prompt::tavern_raw::MacroStamp,
         outlets: &serde_json::Map<String, Value>,
-        // The helper `generate` and `/trigger` paths run the JS card-field pass,
-        // which already evaluates the creator notes. Native assembly turns that
-        // pass off because it renders the card fields itself, so it asks for the
-        // unrendered card fields here instead of evaluating them twice.
+        // The helper `generate` and `/trigger` paths run the JS card-field pass.
+        // Native assembly turns that pass off because it renders the card fields
+        // itself, so it asks for unrendered card effects here exactly once.
         eager_card_fields: bool,
     ) -> Result<(), CoreError> {
         let mut fields = native_macro_fields(configuration);
@@ -302,6 +326,12 @@ impl CoreInner {
                 NativeMacroField::CardCreatorNotes,
                 card.creator_notes.clone(),
             ));
+            fields.push((NativeMacroField::CardFirstGreeting, card.first_mes.clone()));
+            fields.extend(
+                card.alternate_greetings
+                    .iter()
+                    .map(|greeting| (NativeMacroField::CardAlternateGreeting, greeting.clone())),
+            );
         }
         let pending = fields
             .iter()
@@ -487,7 +517,7 @@ impl CoreInner {
         user_input: &str,
         plan: Option<&crate::prompt::tavern_input::InputPlan>,
     ) -> Result<Value, CoreError> {
-        let snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
+        let snapshot = self.load_tavern_macro_snapshot(conversation_id, epoch)?;
         let expected = ["global", "chat"]
             .map(|scope| {
                 serde_json::from_value::<crate::tavern::TavernVariableVersion>(
@@ -552,6 +582,7 @@ impl CoreInner {
         &self,
         conversation_id: &str,
         external_id: &str,
+        run_id: &str,
     ) -> Result<bool, CoreError> {
         let sessions = self
             .tavern_sessions
@@ -564,6 +595,9 @@ impl CoreInner {
             return Err(CoreError::tavern_conflict(
                 "Generation belongs to another conversation",
             ));
+        }
+        if session.run_id != run_id {
+            return Ok(false);
         }
         session.cancellation.cancel();
         Ok(true)
@@ -578,6 +612,9 @@ impl CoreInner {
     ) -> Result<(), CoreError> {
         if options.generation_id.is_empty() || options.generation_id.len() > 256 {
             return Err(CoreError::invalid_input("Invalid assistant generation ID"));
+        }
+        if options.run_id.is_empty() || options.run_id.len() > 256 {
+            return Err(CoreError::invalid_input("Invalid assistant run ID"));
         }
         let lease = self
             .reserve_background_operation()?
@@ -613,6 +650,7 @@ impl CoreInner {
                 options.generation_id.clone(),
                 TavernSessionControl {
                     conversation_id: conversation_id.clone(),
+                    run_id: options.run_id.clone(),
                     cancellation: cancellation.clone(),
                     pending_output: None,
                     output_failure: None,

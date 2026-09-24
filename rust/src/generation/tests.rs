@@ -90,8 +90,11 @@ fn prompt_sink(
     })
 }
 
-/// Accepts the prompt unchanged, like a Web hook whose filter passes it through.
-fn identity_prompt(_data: &mut serde_json::Value, _settings: &serde_json::Value) {}
+/// Accepts the prompt unchanged, carrying the original Web message references.
+fn identity_prompt(data: &mut serde_json::Value, _settings: &serde_json::Value) {
+    let count = data["prompt"].as_array().unwrap().len();
+    data["source_indices"] = serde_json::json!((0..count).collect::<Vec<_>>());
+}
 
 impl EventSink for SafeChannelSink {
     fn add(&self, event: GenerationEvent) {
@@ -379,6 +382,90 @@ async fn native_generation_runs_card_creator_notes_macro_effects() {
     assert_eq!(
         serde_json::from_str::<Value>(&variables.variables_json).unwrap()["notes"],
         1
+    );
+}
+
+#[tokio::test]
+async fn legacy_creatorcomment_reaches_tavern_macros_and_native_effects() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({
+        "name":"Legacy","description":"CARD","first_mes":"OLD",
+        "creatorcomment":"{{incglobalvar::legacy_notes}}"
+    });
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    let chat = api.create_character_chat(character.id, None).unwrap();
+    let snapshot: Value =
+        serde_json::from_str(&api.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap();
+    assert_eq!(snapshot["creator_notes"], card["creatorcomment"]);
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(
+            &chat.id,
+            crate::tavern::TavernVariableScope::Global,
+            "reopen",
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["legacy_notes"],
+        1
+    );
+}
+
+#[tokio::test]
+async fn native_generation_runs_unselected_card_greeting_macro_effects() {
+    use serde_json::{Value, json};
+    let directory = tempfile::tempdir().unwrap();
+    let api = crate::api::core::KeveraCore::open(directory.path().to_str().unwrap().into(), false)
+        .unwrap();
+    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+        "name":"Greetings","description":"CARD","personality":"","scenario":"",
+        "first_mes":"FIRST {{incglobalvar::greetings}}",
+        "alternate_greetings":["ALT {{incglobalvar::greetings}}"],"extensions":{}
+    }});
+    let character = api
+        .import_character_card(serde_json::to_vec(&card).unwrap())
+        .unwrap();
+    // No greeting is inserted into history; ST still evaluates every card field
+    // for macro effects while preparing a request.
+    let chat = api.create_character_chat(character.id, None).unwrap();
+    let core = &api.inner;
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let (sender, mut receiver) = mpsc::unbounded_channel();
+    core.start_text_generation(
+        chat.id.clone(),
+        "USER_INPUT".into(),
+        Arc::new(ChannelSink(sender)),
+    )
+    .unwrap();
+    run_to_completion(&mut receiver).await;
+    drop(api);
+    let reopened = Storage::open(directory.path()).unwrap();
+    let variables = reopened
+        .load_tavern_variables(
+            &chat.id,
+            crate::tavern::TavernVariableScope::Global,
+            "reopen",
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&variables.variables_json).unwrap()["greetings"],
+        2
     );
 }
 
@@ -930,10 +1017,11 @@ async fn native_preset_accepts_extension_metadata_and_card_depth_note() {
     let core = &api.inner;
     core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
     // No character book: the depth note decides on its own that the scan runs.
-    let card = json!({"spec":"chara_card_v2","spec_version":"2.0","data":{
+    let card = json!({
+        "data":{"unrelated":"flat V1 field"},
         "name":"DepthOnly","description":"CARD","personality":"","scenario":"","first_mes":"OLD","mes_example":"",
         "extensions":{"depth_prompt":{"prompt":"CARD_DEEP {{incvar::deepRuns}}","depth":1,"role":"system"}}
-    }});
+    });
     let character = api
         .import_character_card(serde_json::to_vec(&card).unwrap())
         .unwrap();

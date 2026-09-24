@@ -983,30 +983,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prepared.messages.len(), 1);
-        assert_eq!(prepared.messages[0].content, "old");
+        assert_eq!(prepared.messages[0].content, "1");
+        assert_eq!(prepared.variables["chat"]["skipped"], 1);
         let individually_affordable = "X".repeat(48);
-        assert_eq!(
-            prepare_history(
-                &config,
-                Some(&order),
-                "",
-                &snapshot,
-                history([
-                    &individually_affordable,
-                    &individually_affordable,
-                    &individually_affordable
-                ]),
-                budget,
-                &cancellation,
-                true,
-                &test_stamp()
-            )
-            .and_then(|history| history.ensure_valid())
-            .err()
-            .unwrap()
-            .code,
-            "prompt_budget_exceeded"
-        );
+        let prepared = prepare_history(
+            &config,
+            Some(&order),
+            "",
+            &snapshot,
+            history(["old", "middle", &individually_affordable]),
+            budget,
+            &cancellation,
+            true,
+            &test_stamp(),
+        )
+        .unwrap();
+        assert_eq!(prepared.messages.len(), 1);
+        assert_eq!(prepared.messages[0].content, individually_affordable);
         assert_eq!(
             prepare_history(
                 &config,
@@ -1022,6 +1015,26 @@ mod tests {
             .unwrap()
             .variables["chat"]["count"],
             1
+        );
+
+        snapshot["depth_prompt"] = json!({"prompt":"LONG ".repeat(30),"depth":0,"role":"system"});
+        let history_only =
+            serde_json::from_value::<Vec<RawPrompt>>(json!(["chat_history"])).unwrap();
+        let prepared = prepare_history(
+            &config,
+            Some(&history_only),
+            "NOW",
+            &snapshot,
+            history(["a", "b", "c"]),
+            budget,
+            &cancellation,
+            true,
+            &test_stamp(),
+        )
+        .unwrap();
+        assert_eq!(
+            prepared.ensure_valid().unwrap_err().code,
+            "prompt_budget_exceeded"
         );
     }
 

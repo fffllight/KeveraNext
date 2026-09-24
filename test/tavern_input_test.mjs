@@ -46,6 +46,71 @@ test('raw and preset input macros are synchronous and commit once each even when
   assert.equal(variables.api.getVariables({type:'chat'}).count, 2);
 });
 
+test('stopping while loaded world book listeners run prevents native generation', async () => {
+  let release, entered, engine;
+  const gate = new Promise(resolve => { release = resolve; });
+  const reached = new Promise(resolve => { entered = resolve; });
+  const calls = [];
+  const send = async (method, args) => {
+    calls.push(method);
+    if (method === 'historyContext') return {
+      snapshot: structuredClone(snapshot), transcript: 't', preset: true, history: [], settings: {},
+      user_input: args.user_input, worldbook_context: 4096, history_budget: null,
+    };
+    if (method === 'generate') {
+      queueMicrotask(() => engine.onEvent({type:'failed',generation_id:args.generation_id,code:'cancelled'}));
+      return {variables:{}};
+    }
+    assert.fail(method);
+  };
+  const {variables, snapshot, runtime} = setup(send);
+  snapshot.worldbooks = {settings:{data:defaultWorldbookSettings},bindings:{},entries:[]};
+  engine = runtime.createGenerations(send, variables.flush, 'epoch', assert.fail,
+    async input => input,
+    runtime.createHistoryPreparation('epoch', variables, send, async () => { entered(); await gate; return []; }, async () => {}),
+    () => assert.fail('output hook was not requested'));
+  const request = engine.api.generate({generation_id:'stopped-loading'});
+  await reached;
+  assert.equal(engine.api.stopGenerationById('stopped-loading'), true);
+  release();
+  await assert.rejects(request, /generation_cancelled/);
+  assert.deepEqual(calls, ['historyContext']);
+});
+
+test('input macros use the same chat and card projection as Core', async () => {
+  const {prepare} = await import('../tavern/input.js');
+  const send = async (method, args) => {
+    assert.equal(method, 'prepareInput');
+    return {user_input:args.plan.result.text,variables:{}};
+  };
+  const {snapshot, variables, runtime} = setup(send);
+  snapshot.conversation_id = 'chat-1';
+  snapshot.character_version = 'v2';
+  snapshot.greetings = {first_mes:'Hello',alternate_greetings:[]};
+  const text = '{{pick::red,blue}} {{charversion}} {{greeting}}';
+  const expected = JSON.parse(prepare(JSON.stringify({snapshot,text,sendIfEmpty:''}))).text;
+  assert.match(expected, /^(red|blue) v2 Hello$/);
+  const actual = await runtime.createInputPreparation(snapshot, variables, send, () => snapshot.regexes)(text);
+  assert.equal(actual, expected);
+});
+
+test('output regex macros use the same chat and card projection as Core', async () => {
+  const {prepareOutput} = await import('../tavern/input.js');
+  const send = async method => { assert.equal(method, 'output'); return {variables:{}}; };
+  const {snapshot, variables, runtime} = setup(send);
+  snapshot.conversation_id = 'chat-1';
+  snapshot.character_version = 'v2';
+  snapshot.greetings = {first_mes:'Hello',alternate_greetings:[]};
+  snapshot.regexes.global = {enabled:true,rules:[{id:'r',findRegex:'/TOKEN/g',replaceString:'{{pick::red,blue}} {{charversion}} {{greeting}}',
+    placement:[2],promptOnly:false,markdownOnly:false,trimStrings:[],substituteRegex:0}]};
+  const expected = JSON.parse(prepareOutput(JSON.stringify({snapshot,text:'TOKEN',delta:'TOKEN',is_final:true})));
+  assert.match(expected.final_text, /^(red|blue) v2 Hello$/);
+  const result = runtime.createOutputPreparation(snapshot, variables, send, () => snapshot.regexes)('TOKEN', 'TOKEN', true);
+  await result.committed;
+  assert.equal(result.incremental, expected.incremental);
+  assert.equal(result.final_text, expected.final_text);
+});
+
 test('a pure input failure leaves the queue usable; a rejected optimistic input write blocks it', async () => {
   const fail = async () => { throw new Error('tavern_conflict'); };
   const first = setup(fail);
@@ -129,6 +194,49 @@ test('raw history limit scans canonical regexes before slicing; empty override b
   assert.deepEqual(override.messages.map(message=>message.content),['1','OVERRIDE 1','INPUT']);
   assert.equal(override.variables.chat.regexCount,undefined);
   assert.equal(override.variables.chat.overrideCount,1);
+});
+
+test('send-if-empty follows the latest chat role, not the oldest', async () => {
+  const { prepareHistoryPreview } = await import('../tavern/input.js');
+  const snapshot = { messages: [], macro_environment: { char: 'Character', user: 'User' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } }, worldbooks: { entries: [] } };
+  const base = { snapshot, settings: { send_if_empty: 'EMPTY' }, user_input: '',
+    include_history: true, input_inside_history: false, history_budget: 1000, worldbook_context: 4096 };
+  const user = { id: 'u', role: 'user', name: 'User', content: 'user' };
+  const assistant = { id: 'a', role: 'assistant', name: 'Character', content: 'assistant' };
+  const prepare = (history, changes = {}) => JSON.parse(prepareHistoryPreview(JSON.stringify({ ...base, history, ...changes })));
+  assert.equal(prepare([user, assistant]).empty_input, 'EMPTY');
+  assert.equal(prepare([assistant, user]).empty_input, '');
+  const currentInput = prepare([user, assistant], { user_input: 'NOW', input_inside_history: true });
+  assert.equal(currentInput.empty_input, '');
+  assert.deepEqual(currentInput.messages.map(message => message.content), ['user', 'assistant', 'NOW']);
+});
+
+test('raw history keeps the newest messages within the cumulative budget and counts reserved input once', async () => {
+  const { prepareHistoryPreview, previewTextTokens } = await import('../tavern/input.js');
+  const snapshot = { messages: [], macro_environment: { char: 'Character', user: 'User' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } }, worldbooks: { entries: [] } };
+  const history = ['OLD', 'MID', 'NEW'].map((content, index) =>
+    ({ id: String(index), role: 'assistant', name: 'Character', content }));
+  const base = { snapshot, history, settings: {}, user_input: '', include_history: true,
+    input_inside_history: false, history_budget: 2 * previewTextTokens('OLD'), worldbook_context: 4096 };
+  const prepare = changes => JSON.parse(prepareHistoryPreview(JSON.stringify({ ...base, ...changes })));
+  assert.deepEqual(prepare({}).messages.map(message => message.content), ['MID', 'NEW']);
+  assert.deepEqual(prepare({ user_input: 'INPUT', history_budget: previewTextTokens('OLD') }).messages
+    .map(message => message.content), ['NEW']);
+  assert.deepEqual(prepare({ user_input: 'INPUT', input_inside_history: true,
+    history_budget: previewTextTokens('OLD') }).messages.map(message => message.content), ['NEW', 'INPUT']);
+});
+
+test('raw history reports a budget error instead of dropping its only current input', async () => {
+  const { prepareHistoryPreview, previewTextTokens } = await import('../tavern/input.js');
+  const snapshot = { messages: [], macro_environment: { char: 'Character', user: 'User' }, regexes: {},
+    variables: { global: { variables_json: '{}' }, chat: { variables_json: '{}' } },
+    depth_prompt: { prompt: 'LONG '.repeat(30), depth: 0, role: 'system' }, worldbooks: { entries: [] } };
+  const result = JSON.parse(prepareHistoryPreview(JSON.stringify({ snapshot, history: [], settings: {},
+    user_input: 'NOW', input_inside_history: true, include_history: true,
+    history_budget: previewTextTokens('NOW'), worldbook_context: 4096 })));
+  assert.equal(result.error, 'prompt_budget_exceeded');
 });
 
 test('preset worldbook effects are visible before dispatch and survive a stop during the Core receipt', async () => {
@@ -285,18 +393,19 @@ test('already-visible stream regex effects persist across cancellation and prese
 });
 
 test('output cleanup failure keeps prior regex writes without emitting a successful token', async () => {
-  let snapshot,engine;const operations=[];
+  let snapshot,engine,runId;const operations=[];
   const built=setup(async(method,args)=>{
     if(method==='prepareInput')return {user_input:'',variables:{}};
     if(method==='historyContext')return {snapshot:structuredClone(snapshot),transcript:'t',settings:{},history:[],history_budget:null,user_input:'',preset:true};
-    if(method==='generate')return {variables:{}};
+    if(method==='generate'){runId=args.run_id;return {variables:{}};}
     assert.equal(method,'output');operations.push(args.command.operation);
     if(args.command.operation==='prepare') {
       assert.equal(args.command.plan.result.error,'invalid_input');
       assert.equal(args.command.plan.result.variables.chat.count,1);
       return {variables:{chat:{version:{...args.command.plan.expected[1],revision:'1'}}}};
     }
-    assert.equal(args.command.operation,'fail');assert.equal(args.command.unsupported,false);return {};
+    assert.equal(args.command.operation,'fail');assert.equal(args.command.unsupported,false);
+    assert.equal(args.command.run_id,runId);return {};
   });
   ({snapshot,engine}=built);
   const rule={id:'out',findRegex:'/TOKEN/g',replaceString:'{{incvar::count}}',placement:[2],promptOnly:false,markdownOnly:false,trimStrings:[],substituteRegex:0};

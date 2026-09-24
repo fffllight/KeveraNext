@@ -3,7 +3,7 @@
 // constant/selective/recursive scan is implemented; unsupported active rules fail visibly.
 // `removed` carries the entries a WORLDINFO_ENTRIES_LOADED listener dropped before
 // activation, so they never reach the scan.
-import { getRegexedString } from './regex.js';
+import { assertWebRegexSafe, getRegexedString } from './regex.js';
 
 export function worldbookEntryKey(world, uid) { return `${world}\u0000${uid}`; }
 
@@ -31,7 +31,10 @@ function check(entry) {
 }
 function matchKey(haystack, needle, entry, settings) {
   const regex = parseRegexFromString(needle);
-  if (regex) return regex.test(haystack);
+  if (regex) {
+    assertWebRegexSafe(regex, 'worldbook key');
+    return regex.test(haystack);
+  }
   if (!(entry.caseSensitive ?? settings.case_sensitive)) { haystack = haystack.toLowerCase(); needle = needle.toLowerCase(); }
   if (!(entry.matchWholeWords ?? settings.match_whole_words) || needle.split(/\s+/).length > 1) return haystack.includes(needle);
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -62,12 +65,13 @@ export function scanWorldbooks(store, history, input, context, substitute, rules
       if (activated.has(`${entry.world}.${entry.uid}`) || (step > 0 && entry.excludeRecursion)) return false;
       if (entry.constant) return true;
       const depth = Math.min(entry.scanDepth ?? settings.scan_depth, 1000);
-      const haystack = depth <= 0 ? '' : '\x01' + chat.slice(0, depth).join('\n\x01') + (injection ? '\n\x01' + injection : '') + (recursive.length ? '\n\x01' + recursive.join('\n\x01') : '');
-      if (!entry.key.find(key => { const value = substitute(key); return value && matchKey(haystack, value.trim(), entry, settings); })) return false;
+      const direct = depth <= 0 ? '' : '\x01' + chat.slice(0, depth).join('\n\x01') + (injection ? '\n\x01' + injection : '');
+      const haystack = direct + (recursive.length ? (direct ? '\n' : '') + '\x01' + recursive.join('\n\x01') : '');
+      if (!entry.key.find(key => { const value = substitute(key).trim(); return value && matchKey(haystack, value, entry, settings); })) return false;
       if (!entry.selective || !entry.keysecondary.length) return true;
       let any = false, all = true;
       for (const key of entry.keysecondary) {
-        const value = substitute(key); const matches = value && matchKey(haystack, value.trim(), entry, settings);
+        const value = substitute(key).trim(); const matches = value && matchKey(haystack, value, entry, settings);
         if (matches) any = true; else all = false;
         if (entry.selectiveLogic === 0 && matches) return true;
         if (entry.selectiveLogic === 1 && !matches) return true;
@@ -99,8 +103,11 @@ export function scanWorldbooks(store, history, input, context, substitute, rules
       // only: it is never injected by position. An entry without a name is
       // unreachable, so ST warns and drops it; there is nothing to omit.
       if (typeof entry.outletName !== 'string' || entry.outletName.length === 0) continue;
-      outlets[entry.outletName] = Object.hasOwn(outlets, entry.outletName)
-        ? `${outlets[entry.outletName]}\n${text}` : text;
+      Object.defineProperty(outlets, entry.outletName, {
+        value: Object.hasOwn(outlets, entry.outletName)
+          ? `${outlets[entry.outletName]}\n${text}` : text,
+        writable: true, enumerable: true, configurable: true,
+      });
     } else if (entry.position === 4) {
       let group = depth.find(group => group.depth === entry.depth && group.role === (entry.role ?? 0));
       if (!group) { group = {depth:entry.depth,role:entry.role ?? 0,entries:[]}; depth.push(group); }

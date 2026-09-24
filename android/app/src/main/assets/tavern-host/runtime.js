@@ -5558,7 +5558,9 @@ var KeveraRuntime = (() => {
     initializeRegexes: () => initializeRegexes,
     initializeScripts: () => initializeScripts,
     initializeWorldbooks: () => initializeWorldbooks,
+    isBoundScriptCurrent: () => isBoundScriptCurrent,
     loadedWorldbookLores: () => loadedWorldbookLores,
+    messageMacroState: () => messageMacroState,
     notifyWorldInfoActivated: () => notifyWorldInfoActivated,
     notifyWorldbookEntriesLoaded: () => notifyWorldbookEntriesLoaded,
     replaceVhInContent: () => replaceVhInContent,
@@ -20350,11 +20352,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var ScriptButton = external_exports.object({
     name: external_exports.coerce.string(),
     visible: external_exports.boolean()
-  });
+  }).passthrough();
   var ScriptExportWith = external_exports.object({
     data: external_exports.boolean().prefault(true).catch(true),
     button: external_exports.boolean().prefault(true).catch(true)
-  }).prefault({});
+  }).passthrough().prefault({});
   var Script = external_exports.object({
     type: external_exports.literal("script").default("script"),
     enabled: external_exports.boolean().default(false),
@@ -20365,10 +20367,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     button: external_exports.object({
       enabled: external_exports.boolean().default(true),
       buttons: external_exports.array(ScriptButton).default([])
-    }).prefault({}),
+    }).passthrough().prefault({}),
     data: external_exports.record(external_exports.string(), external_exports.any()).default({}).catch({}),
     export_with: ScriptExportWith
-  });
+  }).passthrough();
   var ScriptFolder = external_exports.object({
     type: external_exports.literal("folder").default("folder"),
     enabled: external_exports.boolean().default(false),
@@ -20377,7 +20379,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     icon: external_exports.string().default("fa-solid fa-folder"),
     color: external_exports.string().default(getSmartThemeQuoteColor),
     scripts: external_exports.array(Script).default([])
-  });
+  }).passthrough();
   var ScriptTree = external_exports.discriminatedUnion("type", [Script, ScriptFolder]);
   function flattenScriptTree(script_tree) {
     return script_tree.type === "folder" ? script_tree.scripts : [script_tree];
@@ -20389,9 +20391,25 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   var uuidv42 = () => crypto.randomUUID();
   var getSmartThemeQuoteColor = () => "currentColor";
   var isPromise = (value) => value != null && typeof value.then === "function";
+  function jsonValue(value) {
+    const json2 = JSON.stringify(value);
+    if (json2 === void 0) throw new TypeError("tavern_invalid_script_tree_value");
+    return JSON.parse(json2);
+  }
   var stores = {};
-  var currentScripts = () => [];
   var frameIds = /* @__PURE__ */ new WeakMap();
+  var frameBindings = /* @__PURE__ */ new WeakMap();
+  var unloadingFrames = /* @__PURE__ */ new WeakSet();
+  function activeScripts() {
+    return Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)).map((script) => ({ script, owner: store.owner, revision: store.revision })) : []);
+  }
+  function currentScripts() {
+    return activeScripts().map(({ script }) => script);
+  }
+  function activeScriptBinding(id) {
+    const active = activeScripts().find(({ script }) => script.id === id) ?? Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree).map((script) => ({ script, owner: store.owner }))).find(({ script }) => script.id === id);
+    return active ? { id, owner: active.owner, name: active.script.name, content: active.script.content } : null;
+  }
   function _getScriptId() {
     const id = frameIds.get(this);
     if (!id) throw new Error("tavern_unsupported: script API requires a script iframe");
@@ -20399,6 +20417,23 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function bindScriptIdentity(frame, id) {
     frameIds.set(frame, id);
+    const bound = activeScriptBinding(id);
+    unloadingFrames.delete(frame);
+    frameBindings.set(frame, bound);
+    frame.addEventListener("pagehide", () => {
+      unloadingFrames.add(frame);
+      setTimeout(() => {
+        if (frameBindings.get(frame) !== bound) return;
+        unloadingFrames.delete(frame);
+        frameBindings.set(frame, null);
+      }, 0);
+    }, { once: true });
+  }
+  function isBoundScriptCurrent(frame) {
+    const bound = frameBindings.get(frame);
+    if (!bound) return false;
+    const current = unloadingFrames.has(frame) ? activeScriptBinding(bound.id) : activeScripts().find(({ script }) => script.id === bound.id);
+    return !!current && current.owner === bound.owner && ("script" in current ? current.script.name === bound.name && current.script.content === bound.content : current.name === bound.name && current.content === bound.content);
   }
   function getButtonId(id, name) {
     let first = 3735928559, second = 1103547991;
@@ -20412,13 +20447,12 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return `${id}_${4294967296 * (2097151 & second) + (first >>> 0)}`;
   }
   function getScriptsStoreByType(type) {
-    const store = stores[type];
-    if (!store) throw new Error(`tavern_unsupported: scripts.${type}`);
-    return store;
+    if (!Object.hasOwn(stores, type)) throw new Error(`tavern_unsupported: scripts.${type}`);
+    return stores[type];
   }
   function useScriptIframeRuntimesStore() {
     return {
-      get: (id) => currentScripts().find((script) => script.id === id),
+      get: (id, frame) => currentScripts().find((script) => script.id === id) ?? (frame && unloadingFrames.has(frame) && frameIds.get(frame) === id && isBoundScriptCurrent(frame) ? Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree)).find((script) => script.id === id) : void 0),
       get button_map() {
         return Object.fromEntries(currentScripts().filter((script) => script.button.enabled).map((script) => [
           script.id,
@@ -20433,8 +20467,71 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   function initializeScripts(snapshots, queue2, send, onChanged, lodash2) {
     _ = lodash2;
     stores = {};
+    function treeIds(items) {
+      return items.flatMap((item) => item.type === "folder" ? [item.id, ...(item.scripts ?? []).map((script) => script.id)] : [item.id]);
+    }
     for (const [scope, original] of Object.entries(snapshots)) {
-      let persist = function() {
+      let assertValidShape = function(item, allowFolder) {
+        const invalid = () => {
+          throw new Error("tavern_invalid_script_tree");
+        };
+        const field = (value, name, type) => !Object.hasOwn(value, name) || typeof value[name] === type;
+        if (!object2(item) || item.type !== "script" && !(allowFolder && item.type === "folder") || !field(item, "enabled", "boolean") || !field(item, "name", "string")) invalid();
+        let missing = (item.type === "folder" ? ["enabled", "name", "icon", "color", "scripts"] : ["enabled", "name", "content", "info", "data", "button", "export_with"]).some((key) => !Object.hasOwn(item, key));
+        if (item.type === "folder") {
+          if (!field(item, "icon", "string") || !field(item, "color", "string") || item.scripts !== void 0 && !Array.isArray(item.scripts)) invalid();
+          for (const child of item.scripts ?? []) missing = assertValidShape(child, false) || missing;
+        } else {
+          if (!field(item, "content", "string") || !field(item, "info", "string") || item.data !== void 0 && !object2(item.data) || item.button !== void 0 && (!object2(item.button) || !field(item.button, "enabled", "boolean") || item.button.buttons !== void 0 && (!Array.isArray(item.button.buttons) || item.button.buttons.some((button) => !object2(button) || typeof button.name !== "string" || typeof button.visible !== "boolean"))) || item.export_with !== void 0 && (!object2(item.export_with) || !field(item.export_with, "data", "boolean") || !field(item.export_with, "button", "boolean"))) invalid();
+          if (item.button) missing ||= ["enabled", "buttons"].some((key) => !Object.hasOwn(item.button, key));
+          if (item.export_with) missing ||= ["data", "button"].some((key) => !Object.hasOwn(item.export_with, key));
+        }
+        return missing;
+      }, fillMissing = function(target, source) {
+        if (Array.isArray(target) && Array.isArray(source)) {
+          for (let index = 0; index < target.length; index++) fillMissing(target[index], source[index]);
+          return;
+        }
+        if (!object2(target) || !object2(source)) return;
+        for (const [key, value] of Object.entries(source)) {
+          if (Object.hasOwn(target, key)) fillMissing(target[key], value);
+          else if (key === "__proto__") Object.defineProperty(target, key, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true
+          });
+          else target[key] = value;
+        }
+      }, assertChangeSize = function(nextEnabled) {
+        const json2 = JSON.stringify({
+          scope,
+          owner: snapshot2.owner,
+          revision: snapshot2.revision,
+          enabled: nextEnabled,
+          trees
+        });
+        if (new TextEncoder().encode(json2).length > 10 * 1024 * 1024) {
+          throw new Error("tavern_invalid_script_tree");
+        }
+      }, assertValidIdentities = function() {
+        const defaults = trees.map((tree) => assertValidShape(tree, true));
+        const ids = treeIds(trees);
+        const otherIds = Object.entries(stores).filter(([other]) => other !== scope).flatMap(([, store]) => treeIds(store.script_trees));
+        if (ids.some((id) => typeof id !== "string" || !id) || (/* @__PURE__ */ new Set([...ids, ...otherIds])).size !== ids.length + otherIds.length) {
+          throw new Error("tavern_invalid_script_tree_identity");
+        }
+        trees.forEach((tree, index) => {
+          if (defaults[index]) fillMissing(tree, ScriptTree.parse(tree));
+        });
+        assertChangeSize(enabled);
+      }, restoreArray = function(target, previous) {
+        target.length = 0;
+        for (let index = 0; index < previous.length; index++) {
+          if (Object.hasOwn(previous, index)) target[index] = previous[index];
+        }
+        target.length = previous.length;
+      }, persist = function() {
         queue2.ensureReady();
         const captured = klona(trees);
         const capturedEnabled = enabled;
@@ -20449,21 +20546,100 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           snapshot2.revision = saved.revision;
           await onChanged();
         });
-      }, observe = function(value) {
+      }, observe = function(value, attached) {
         if (!value || typeof value !== "object") return value;
         return new Proxy(value, {
-          get: (target, key) => observe(Reflect.get(target, key)),
+          get(target, key, receiver) {
+            if (!attached()) throw new Error("tavern_conflict: script tree changed");
+            const child = Reflect.get(target, key);
+            if (Array.isArray(target) && typeof key === "string" && ["copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift"].includes(key) && child === Reflect.get(Object.getPrototypeOf(target), key)) {
+              return (...args) => {
+                queue2.ensureReady();
+                if (!attached()) throw new Error("tavern_conflict: script tree changed");
+                const values = key === "push" || key === "unshift" ? args.map((value2) => value2 === void 0 ? null : jsonValue(value2)) : key === "splice" ? [...args.slice(0, 2), ...args.slice(2).map((value2) => value2 === void 0 ? null : jsonValue(value2))] : key === "fill" ? [args[0] === void 0 ? null : jsonValue(args[0]), ...args.slice(1)] : key === "sort" && typeof args[0] === "function" ? [
+                  // Native sort reads the raw target; keep comparator entries behind the same validation proxy.
+                  (left, right) => args[0](
+                    observe(left, () => attached() && target.includes(left)),
+                    observe(right, () => attached() && target.includes(right))
+                  )
+                ] : args;
+                const previous = target.slice();
+                let result;
+                try {
+                  result = Reflect.apply(child, target, values);
+                  assertValidIdentities();
+                } catch (error51) {
+                  restoreArray(target, previous);
+                  throw error51;
+                }
+                persist();
+                return result === target ? receiver : ["pop", "shift", "splice"].includes(key) && result !== void 0 ? jsonValue(result) : result;
+              };
+            }
+            return observe(child, () => attached() && Reflect.get(target, key) === child);
+          },
+          getOwnPropertyDescriptor(target, key) {
+            if (!attached()) throw new Error("tavern_conflict: script tree changed");
+            const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+            if (!descriptor || !descriptor.configurable || !("value" in descriptor)) return descriptor;
+            const child = descriptor.value;
+            return { ...descriptor, value: observe(child, () => attached() && Reflect.getOwnPropertyDescriptor(target, key)?.value === child) };
+          },
           set(target, key, value2) {
             queue2.ensureReady();
-            Reflect.set(target, key, value2);
+            if (!attached()) throw new Error("tavern_conflict: script tree changed");
+            if (typeof key === "symbol") throw new TypeError("tavern_invalid_script_tree_value");
+            const previous = Array.isArray(target) ? target.slice() : Object.getOwnPropertyDescriptor(target, key);
+            const arrayIndex = Array.isArray(target) && /^(0|[1-9][0-9]*)$/.test(key);
+            const oldLength = Array.isArray(target) ? target.length : null;
+            if (value2 === void 0) {
+              if (arrayIndex) Reflect.set(target, key, null);
+              else Reflect.deleteProperty(target, key);
+            } else if (key === "__proto__") {
+              Object.defineProperty(target, key, { value: jsonValue(value2), writable: true, enumerable: true, configurable: true });
+            } else {
+              Reflect.set(target, key, jsonValue(value2));
+            }
+            if (oldLength !== null) {
+              for (let index = oldLength; index < target.length; index++) {
+                if (!Object.hasOwn(target, index)) target[index] = null;
+              }
+            }
+            try {
+              assertValidIdentities();
+            } catch (error51) {
+              if (Array.isArray(target)) restoreArray(target, previous);
+              else if (previous) Object.defineProperty(target, key, previous);
+              else Reflect.deleteProperty(target, key);
+              throw error51;
+            }
             persist();
             return true;
           },
           deleteProperty(target, key) {
             queue2.ensureReady();
-            Reflect.deleteProperty(target, key);
+            if (!attached()) throw new Error("tavern_conflict: script tree changed");
+            const previous = Object.getOwnPropertyDescriptor(target, key);
+            if (Array.isArray(target) && typeof key === "string" && /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < target.length) {
+              Reflect.set(target, key, null);
+            } else Reflect.deleteProperty(target, key);
+            try {
+              assertValidIdentities();
+            } catch (error51) {
+              if (previous) Object.defineProperty(target, key, previous);
+              throw error51;
+            }
             persist();
             return true;
+          },
+          defineProperty() {
+            throw new Error("tavern_unsupported: script tree property descriptor");
+          },
+          setPrototypeOf() {
+            throw new Error("tavern_unsupported: script tree prototype");
+          },
+          preventExtensions() {
+            throw new Error("tavern_unsupported: script tree extensibility");
           }
         });
       };
@@ -20471,15 +20647,29 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       snapshot2.trees = snapshot2.trees.map((tree) => ScriptTree.parse(tree));
       let trees = snapshot2.trees;
       let enabled = snapshot2.enabled;
+      const object2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
       stores[scope] = {
         owner: snapshot2.owner,
+        get revision() {
+          return snapshot2.revision;
+        },
         get script_trees() {
           queue2.ensureReady();
-          return observe(trees);
+          const current = trees;
+          return observe(current, () => trees === current);
         },
         set script_trees(value) {
           queue2.ensureReady();
-          trees = klona(value);
+          const next = jsonValue(value);
+          if (!Array.isArray(next)) throw new TypeError("tavern_invalid_script_tree_identity");
+          const previous = trees;
+          trees = next;
+          try {
+            assertValidIdentities();
+          } catch (error51) {
+            trees = previous;
+            throw error51;
+          }
           persist();
         },
         get enabled() {
@@ -20487,20 +20677,32 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         },
         set enabled(value) {
           queue2.ensureReady();
+          if (typeof value !== "boolean") throw new Error("tavern_invalid_script_tree");
+          assertChangeSize(value);
           enabled = value;
           persist();
         }
       };
     }
-    currentScripts = () => Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)) : []);
+    const activeScript = (id, allowDisabled = false) => {
+      const script = useScriptIframeRuntimesStore().get(id) ?? (allowDisabled ? Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree)).find((candidate) => candidate.id === id) : void 0);
+      if (!script) throw new Error("tavern_conflict: script is no longer active");
+      return script;
+    };
     return {
       stores,
-      enabledScripts: () => Object.values(stores).flatMap((store) => store.enabled ? store.script_trees.filter((tree) => tree.enabled).flatMap((tree) => tree.type === "script" ? [tree] : tree.scripts.filter((script) => script.enabled)).map((script) => ({ ...script, scopeOwner: store.owner })) : []).sort((left, right) => left.id.localeCompare(right.id)),
-      getScriptData: (id) => klona(useScriptIframeRuntimesStore().get(id)?.data ?? {}),
-      replaceScriptData: (id, value) => {
+      scriptIdentity: (id, allowDisabled = false) => {
+        const active = activeScripts().find(({ script }) => script.id === id) ?? (allowDisabled ? Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree).map((script) => ({ script, owner: store.owner, revision: store.revision }))).find(({ script }) => script.id === id) : void 0);
+        if (!active) throw new Error("tavern_conflict: script is no longer active");
+        return { owner: active.owner, revision: active.revision, name: active.script.name, content: active.script.content };
+      },
+      enabledScripts: () => activeScripts().map(({ script, owner }) => ({ ...script, scopeOwner: owner })).sort((left, right) => left.id.localeCompare(right.id)),
+      getScriptData: (id, allowDisabled = false) => klona(activeScript(id, allowDisabled).data ?? {}),
+      replaceScriptData: (id, value, allowDisabled = false) => {
         if (!_.isPlainObject(value)) throw new TypeError("tavern_variables_must_be_object");
-        const script = useScriptIframeRuntimesStore().get(id);
-        if (script) script.data = klona(value);
+        const data = jsonValue(value);
+        if (!_.isPlainObject(data)) throw new TypeError("tavern_variables_must_be_object");
+        activeScript(id, allowDisabled).data = data;
       },
       allScripts: () => Object.values(stores).flatMap((store) => store.script_trees.flatMap(flattenScriptTree))
     };
@@ -20564,7 +20766,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     once(event, listener) {
       const once = (...args) => {
         this.removeListener(event, once);
-        listener(...args);
+        return listener(...args);
       };
       once.original = listener;
       this.on(event, once);
@@ -20589,7 +20791,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       check2(event);
       for (const listener of [...listeners.get(event) ?? []]) {
         try {
-          listener(...args);
+          const result = listener(...args);
+          if (result && typeof result.then === "function") void Promise.resolve(result).catch(report);
         } catch (error51) {
           report(error51);
         }
@@ -20614,85 +20817,88 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   async function awaitHistoryGate(gate) {
     if (gate) await gate.ready;
   }
-  function _getIframeName() {
-    return this.name || "kevera-host";
-  }
   function _getButtonEvent(name) {
     return getButtonId(_getScriptId.call(this), name);
   }
 
   // upstream/event.ts
-  var iframe_event_listener_wrapper_map = /* @__PURE__ */ new Map();
+  var iframe_event_listener_wrapper_map = /* @__PURE__ */ new WeakMap();
   function get_event_listener_wrapper_map() {
-    return getOrSet(
-      iframe_event_listener_wrapper_map,
-      _getIframeName.call(this),
-      () => /* @__PURE__ */ new Map()
-    );
+    let event_listener_wrapper_map = iframe_event_listener_wrapper_map.get(this);
+    if (!event_listener_wrapper_map) {
+      event_listener_wrapper_map = /* @__PURE__ */ new Map();
+      iframe_event_listener_wrapper_map.set(this, event_listener_wrapper_map);
+    }
+    return event_listener_wrapper_map;
   }
   function get_listener_wrapper_map(event_type) {
     const event_listener_wrapper_map = get_event_listener_wrapper_map.call(this);
     return getOrSet(event_listener_wrapper_map, event_type, () => /* @__PURE__ */ new Map());
   }
+  function remove_listener_wrapper(event_type, listener, wrapper) {
+    const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
+    const wrappers = listener_wrapper_map.get(listener);
+    if (!wrappers?.delete(wrapper)) return;
+    if (wrappers.size === 0) listener_wrapper_map.delete(listener);
+    eventSource.removeListener(event_type, wrapper);
+  }
   function register_listener_wrapper(event_type, listener, options = {}) {
     const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
-    return getOrSet(listener_wrapper_map, listener, () => {
-      const wrapper = (...args) => {
-        const listener_wrapper_map2 = get_listener_wrapper_map.call(this, event_type);
-        if (!listener_wrapper_map2?.has(listener)) {
-          eventSource.removeListener(event_type, wrapper);
+    const wrappers = getOrSet(listener_wrapper_map, listener, () => /* @__PURE__ */ new Set());
+    const wrapper = (...args) => {
+      if (!wrappers.has(wrapper)) return;
+      if ([
+        tavern_events.MESSAGE_SWIPED,
+        tavern_events.MESSAGE_SENT,
+        tavern_events.MESSAGE_RECEIVED,
+        tavern_events.MESSAGE_EDITED,
+        tavern_events.MESSAGE_UPDATED,
+        tavern_events.USER_MESSAGE_RENDERED,
+        tavern_events.CHARACTER_MESSAGE_RENDERED
+      ].some((event) => event === event_type)) {
+        args[0] = parseInt(args[0]);
+        if (isNaN(args[0])) {
           return;
         }
-        if ([
-          tavern_events.MESSAGE_SWIPED,
-          tavern_events.MESSAGE_SENT,
-          tavern_events.MESSAGE_RECEIVED,
-          tavern_events.MESSAGE_EDITED,
-          tavern_events.MESSAGE_UPDATED,
-          tavern_events.USER_MESSAGE_RENDERED,
-          tavern_events.CHARACTER_MESSAGE_RENDERED
-        ].some((event) => event === event_type)) {
-          args[0] = parseInt(args[0]);
-          if (isNaN(args[0])) {
-            return;
-          }
-        }
-        const result = listener(...args);
-        if (options.once) {
-          _eventRemoveListener.call(this, event_type, listener);
-        }
-        return result;
-      };
-      return wrapper;
-    });
+      }
+      try {
+        return listener(...args);
+      } finally {
+        if (options.once) remove_listener_wrapper.call(this, event_type, listener, wrapper);
+      }
+    };
+    wrappers.add(wrapper);
+    return wrapper;
   }
-  function make_event_on_return(event_type, listener) {
+  function make_event_on_return(event_type, listener, wrapper) {
     return {
-      stop: () => _eventRemoveListener.call(this, event_type, listener)
+      stop: () => remove_listener_wrapper.call(this, event_type, listener, wrapper)
     };
   }
   function _eventOn(event_type, listener) {
     const wrapped = register_listener_wrapper.call(this, event_type, listener);
     eventSource.on(event_type, wrapped);
-    return make_event_on_return.call(this, event_type, listener);
+    return make_event_on_return.call(this, event_type, listener, wrapped);
   }
   function _eventOnButton(event_type, listener) {
     _eventOn.call(this, _getButtonEvent.call(this, event_type), listener);
   }
   function _eventMakeLast(event_type, listener) {
+    _eventRemoveListener.call(this, event_type, listener);
     const wrapped = register_listener_wrapper.call(this, event_type, listener);
     eventSource.makeLast(event_type, wrapped);
-    return make_event_on_return.call(this, event_type, listener);
+    return make_event_on_return.call(this, event_type, listener, wrapped);
   }
   function _eventMakeFirst(event_type, listener) {
+    _eventRemoveListener.call(this, event_type, listener);
     const wrapped = register_listener_wrapper.call(this, event_type, listener);
     eventSource.makeFirst(event_type, wrapped);
-    return make_event_on_return.call(this, event_type, listener);
+    return make_event_on_return.call(this, event_type, listener, wrapped);
   }
   function _eventOnce(event_type, listener) {
     const wrapped = register_listener_wrapper.call(this, event_type, listener, { once: true });
     eventSource.once(event_type, wrapped);
-    return make_event_on_return.call(this, event_type, listener);
+    return make_event_on_return.call(this, event_type, listener, wrapped);
   }
   async function _eventEmit(event_type, ...data) {
     await eventSource.emit(event_type, ...data);
@@ -20702,12 +20908,8 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function _eventRemoveListener(event_type, listener) {
     const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
-    if (listener_wrapper_map) {
-      const wrapper = listener_wrapper_map.get(listener);
-      if (wrapper) {
-        listener_wrapper_map.delete(listener);
-        eventSource.removeListener(event_type, wrapper);
-      }
+    for (const wrapper of listener_wrapper_map.get(listener) ?? []) {
+      remove_listener_wrapper.call(this, event_type, listener, wrapper);
     }
   }
   function _eventClearEvent(event_type) {
@@ -20726,7 +20928,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         _eventRemoveListener.call(this, event_type, listener);
       });
     });
-    iframe_event_listener_wrapper_map.delete(_getIframeName.call(this));
+    iframe_event_listener_wrapper_map.delete(this);
   }
   var iframe_events = {
     MESSAGE_IFRAME_RENDER_STARTED: "message_iframe_render_started",
@@ -20845,24 +21047,31 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const store = getScriptsStoreByType(option.type);
     store.script_trees = parsed;
   }
-  function updateScriptTreesWith(updater, option) {
-    const script_trees = getScriptTrees(option);
-    const result = updater(script_trees);
+  function updateScriptTreesWith(updater, option, validate = () => {
+  }) {
+    const selected = { ...option };
+    const store = getScriptsStoreByType(selected.type);
+    const binding = { owner: store.owner, revision: store.revision, enabled: store.enabled };
+    const original = getScriptTrees(selected);
+    const result = updater(klona(original));
+    const commit = (trees) => {
+      validate();
+      const current = getScriptsStoreByType(selected.type);
+      if (current.owner !== binding.owner || current.revision !== binding.revision || current.enabled !== binding.enabled || !_.isEqual(getScriptTrees(selected), original)) throw new Error("tavern_conflict: script trees changed during update");
+      replaceScriptTrees(trees, selected);
+      return getScriptTrees(selected);
+    };
     if (isPromise(result)) {
-      return result.then((result2) => {
-        replaceScriptTrees(result2, option);
-        return getScriptTrees(option);
-      });
+      return result.then(commit);
     }
-    replaceScriptTrees(result, option);
-    return getScriptTrees(option);
+    return commit(result);
   }
   function _getButtonEvent2(button_name) {
     return getButtonId(String(_getScriptId.call(this)), button_name);
   }
   function _getScriptButtons() {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-    if (!script) {
+    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
+    if (!script || !isBoundScriptCurrent(this)) {
       return [];
     }
     return klona(script.button.buttons);
@@ -20871,54 +21080,66 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     return klona(useScriptIframeRuntimesStore().button_map);
   }
   function _replaceScriptButtons(param1, param2) {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
+    const boundId = _getScriptId.call(this);
+    if (!isBoundScriptCurrent(this)) return;
+    const script = useScriptIframeRuntimesStore().get(typeof param1 === "string" ? param1 : boundId, this);
     if (!script) {
       return;
     }
     const new_buttons = typeof param1 === "string" ? param2 : param1;
-    if (!_.isEqual(script.button.buttons, new_buttons)) {
-      script.button.buttons = new_buttons;
+    const parsed = new_buttons.map((button) => ScriptButton.parse(button));
+    if (!_.isEqual(script.button.buttons, parsed)) {
+      script.button.buttons = parsed;
     }
   }
   function _updateScriptButtonsWith(updater) {
-    const buttons = _getScriptButtons.call(this);
-    let result = updater(buttons);
+    if (!isBoundScriptCurrent(this)) throw new Error("tavern_conflict: script is no longer active");
+    const original = _getScriptButtons.call(this);
+    const result = updater(klona(original));
+    const commit = (buttons) => {
+      if (!isBoundScriptCurrent(this) || !_.isEqual(_getScriptButtons.call(this), original)) {
+        throw new Error("tavern_conflict: script buttons changed during update");
+      }
+      _replaceScriptButtons.call(this, buttons);
+      return buttons;
+    };
     if (isPromise(result)) {
-      result = result.then((result2) => {
-        _replaceScriptButtons.call(this, result2);
-        return result2;
-      });
-    } else {
-      _replaceScriptButtons.call(this, result);
+      return result.then(commit);
     }
-    return result;
+    return commit(result);
   }
   function _appendInexistentScriptButtons(param1, param2) {
-    const new_buttons = typeof param1 === "string" ? param2 : param1;
-    return _updateScriptButtonsWith.call(this, (buttons) => {
-      const inexistent_buttons = new_buttons.filter((button) => !buttons.some((b) => b.name === button.name));
-      return [...buttons, ...inexistent_buttons];
-    });
+    const boundId = _getScriptId.call(this);
+    if (!isBoundScriptCurrent(this)) return [];
+    const id = typeof param1 === "string" ? param1 : boundId;
+    const script = useScriptIframeRuntimesStore().get(id, this);
+    const new_buttons = (typeof param1 === "string" ? param2 : param1).map((button) => ScriptButton.parse(button));
+    const buttons = script ? klona(script.button.buttons) : [];
+    const inexistent_buttons = new_buttons.filter((button) => !buttons.some((b) => b.name === button.name));
+    const result = [...buttons, ...inexistent_buttons];
+    if (script) _replaceScriptButtons.call(this, id, result);
+    return result;
   }
   function _getScriptName() {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-    if (!script) {
+    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
+    if (!script || !isBoundScriptCurrent(this)) {
       return "";
     }
     return script.name;
   }
   function _getScriptInfo() {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-    if (!script) {
+    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
+    if (!script || !isBoundScriptCurrent(this)) {
       return "";
     }
     return script.info;
   }
   function _replaceScriptInfo(info) {
-    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this));
-    if (!script) {
+    const script = useScriptIframeRuntimesStore().get(_getScriptId.call(this), this);
+    if (!script || !isBoundScriptCurrent(this)) {
       return;
     }
+    if (typeof info !== "string") throw new TypeError("tavern_invalid_script_info");
     script.info = info;
   }
 
@@ -21051,44 +21272,83 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   // prompt_hook.ts
   var sampling_keys = ["temperature", "top_p", "frequency_penalty", "presence_penalty", "max_tokens"];
   var settings_keys = ["model", "stream", "tools", ...sampling_keys];
+  var nextSourceKey = 0;
   function createPromptHook(send, flush, epoch) {
     return async function completePrompt(event, stopped) {
       if (stopped()) return;
-      await eventSource.emit("generate_after_data", event.data, false);
-      if (stopped()) return;
-      const settings = event.settings ?? {};
-      const generate_data = {
-        messages: event.data.prompt,
-        model: settings.model,
-        stream: settings.stream,
-        // The tools Core's runtime resolved for this request, in the ST wire shape.
-        tools: settings.tools ?? []
-      };
-      for (const key of sampling_keys) generate_data[key] = settings.sampling?.[key] ?? null;
-      await eventSource.emit("chat_completion_settings_ready", generate_data);
-      if (stopped()) return;
-      for (const key of Object.keys(generate_data)) {
-        if (key !== "messages" && !settings_keys.includes(key)) {
-          throw new Error(`tavern_unsupported: chat completion setting ${key}`);
-        }
-      }
-      if (generate_data.model !== settings.model || generate_data.stream !== settings.stream) {
-        throw new Error("tavern_unsupported: chat completion model or stream override");
-      }
-      if (!Array.isArray(generate_data.messages)) throw new Error("tavern_invalid_prompt_messages");
-      if (!Array.isArray(generate_data.tools)) throw new Error("tavern_unsupported: chat completion tools must be an array");
-      await flush();
-      if (stopped()) return;
-      await send("completePrompt", {
-        epoch,
-        generation_id: event.generation_id,
-        request_id: event.request_id,
-        data: {
-          prompt: generate_data.messages,
-          sampling: Object.fromEntries(sampling_keys.map((key) => [key, generate_data[key] ?? null])),
-          tools: generate_data.tools
+      const sources = /* @__PURE__ */ new WeakMap();
+      const sourceKey = `__kevera_prompt_source_${++nextSourceKey}`;
+      const originalMessages = [];
+      event.data.prompt.forEach((message, index) => {
+        if (message && typeof message === "object") {
+          sources.set(message, index);
+          message[sourceKey] = index;
+          originalMessages.push(message);
         }
       });
+      try {
+        await eventSource.emit("generate_after_data", event.data, false);
+        if (stopped()) return;
+        const settings = event.settings ?? {};
+        const generate_data = {
+          messages: event.data.prompt,
+          model: settings.model,
+          stream: settings.stream,
+          // The tools Core's runtime resolved for this request, in the ST wire shape.
+          tools: settings.tools ?? []
+        };
+        for (const key of sampling_keys) generate_data[key] = settings.sampling?.[key] ?? null;
+        await eventSource.emit("chat_completion_settings_ready", generate_data);
+        if (stopped()) return;
+        const validate = () => {
+          for (const key of Object.keys(generate_data)) {
+            if (key !== "messages" && !settings_keys.includes(key)) {
+              throw new Error(`tavern_unsupported: chat completion setting ${key}`);
+            }
+          }
+          if (generate_data.model !== settings.model || generate_data.stream !== settings.stream) {
+            throw new Error("tavern_unsupported: chat completion model or stream override");
+          }
+          if (!Array.isArray(generate_data.messages)) throw new Error("tavern_invalid_prompt_messages");
+          if (!Array.isArray(generate_data.tools)) throw new Error("tavern_unsupported: chat completion tools must be an array");
+          for (const key of sampling_keys) {
+            const value = generate_data[key];
+            if (value != null && (typeof value !== "number" || !Number.isFinite(value))) {
+              throw new Error("tavern_invalid_prompt_sampling");
+            }
+          }
+        };
+        validate();
+        await flush();
+        if (stopped()) return;
+        validate();
+        const seenSources = /* @__PURE__ */ new Set();
+        const source_indices = generate_data.messages.map((message) => {
+          const index = message && typeof message === "object" ? sources.get(message) ?? message[sourceKey] : void 0;
+          if (!Number.isInteger(index) || index < 0 || index >= originalMessages.length || seenSources.has(index)) return null;
+          seenSources.add(index);
+          return index;
+        });
+        const prompt = generate_data.messages.map((message) => {
+          if (!message || typeof message !== "object") return message;
+          const clean = { ...message };
+          delete clean[sourceKey];
+          return clean;
+        });
+        await send("completePrompt", {
+          epoch,
+          generation_id: event.generation_id,
+          request_id: event.request_id,
+          data: {
+            prompt,
+            source_indices,
+            sampling: Object.fromEntries(sampling_keys.map((key) => [key, generate_data[key] ?? null])),
+            tools: generate_data.tools
+          }
+        });
+      } finally {
+        for (const message of originalMessages) delete message[sourceKey];
+      }
     };
   }
 
@@ -21104,21 +21364,27 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "chat_history",
     "user_input"
   ];
+  var nextRunId = 0;
   function createGenerations(send, flush, epoch, report2, prepareInput, prepareHistory2, prepareOutput2) {
     const active = /* @__PURE__ */ new Map();
+    let disconnectedError;
     const completePrompt = createPromptHook(send, flush, epoch);
     function end(entry) {
       if (active.get(entry.id) === entry) active.delete(entry.id);
       closeHistoryGate(entry.gate);
     }
     function cancel(entry) {
-      send("stopGeneration", { generation_id: entry.id }).catch(report2);
+      if (entry.cancelSent) return;
+      entry.cancelSent = true;
+      send("stopGeneration", { generation_id: entry.id, run_id: entry.runId }).catch(report2);
     }
     function stopGenerationById(id) {
       const entry = active.get(id);
       if (!entry || entry.stopped) return false;
       entry.stopped = true;
-      if (entry.coreAccepted) cancel(entry);
+      entry.reject(new Error("generation_cancelled"));
+      if (!entry.coreRequested) end(entry);
+      else if (entry.coreAccepted) cancel(entry);
       void eventSource.emit("generation_stopped", id);
       return true;
     }
@@ -21132,6 +21398,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if (!entry.stopped) send("output", { epoch, command: {
         operation: "fail",
         generation_id: entry.id,
+        run_id: entry.runId,
         unsupported: error51.message.startsWith("tavern_unsupported")
       } }).catch(report2);
       entry.reject(entry.stopped ? new Error("generation_cancelled") : error51);
@@ -21142,10 +21409,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if (result.error) return result.committed;
       if (final) entry.finalText = result.final_text;
       void eventSource.emit("js_stream_token_received_fully", entry.text, entry.id);
-      void eventSource.emit("js_stream_token_received_incrementally", result.incremental, entry.id);
+      if (!entry.stopped && active.get(entry.id) === entry) {
+        void eventSource.emit("js_stream_token_received_incrementally", result.incremental, entry.id);
+      }
       return result.committed;
     }
     async function generate(options = {}, raw = false) {
+      if (disconnectedError) throw disconnectedError;
       if (!options || typeof options !== "object" || Array.isArray(options)) {
         throw new Error("tavern_unsupported: generate options");
       }
@@ -21188,11 +21458,14 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       return new Promise((resolve, reject) => {
         const entry = {
           id,
+          runId: `${epoch}:${++nextRunId}:${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`,
           text: "",
           stream: options.should_stream ?? false,
           silence: options.should_silence ?? false,
           stopped: false,
+          coreRequested: false,
           coreAccepted: false,
+          cancelSent: false,
           resolve,
           reject
         };
@@ -21200,30 +21473,40 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         (async () => {
           try {
             const prepared = await prepareInput(input);
+            if (disconnectedError) throw disconnectedError;
             await flush();
+            if (disconnectedError) throw disconnectedError;
             if (entry.stopped) throw new Error("generation_cancelled");
             await eventSource.emit("GENERATION_AFTER_COMMANDS", "normal", {}, false);
+            if (disconnectedError) throw disconnectedError;
             await flush();
+            if (disconnectedError) throw disconnectedError;
             if (entry.stopped) throw new Error("generation_cancelled");
-            const dispatch = (history_plan) => send("generate", {
-              epoch,
-              generation_id: id,
-              user_input: prepared,
-              should_silence: entry.silence,
-              prompt_hook: true,
-              input_prepared: true,
-              preparation,
-              output_hook: entry.stream,
-              ...raw ? { ordered_prompts: order } : {},
-              ...history_plan ? { history_plan } : {}
-            });
+            const dispatch = (history_plan) => {
+              if (disconnectedError) return Promise.reject(disconnectedError);
+              if (entry.stopped || active.get(id) !== entry) return Promise.reject(new Error("generation_cancelled"));
+              entry.coreRequested = true;
+              return send("generate", {
+                epoch,
+                generation_id: id,
+                run_id: entry.runId,
+                user_input: prepared,
+                should_silence: entry.silence,
+                prompt_hook: true,
+                input_prepared: true,
+                preparation,
+                output_hook: entry.stream,
+                ...raw ? { ordered_prompts: order } : {},
+                ...history_plan ? { history_plan } : {}
+              });
+            };
             entry.gate = openHistoryGate();
             try {
               await prepareHistory2(prepared, order, () => entry.stopped, dispatch, preparation);
             } finally {
               closeHistoryGate(entry.gate);
             }
-            if (!entry.coreAccepted) {
+            if (active.get(id) === entry && !entry.coreAccepted) {
               entry.coreAccepted = true;
               if (entry.stopped) cancel(entry);
             }
@@ -21262,8 +21545,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           break;
         case "started":
           entry.coreAccepted = true;
+          if (entry.stopped) {
+            cancel(entry);
+            return;
+          }
           void eventSource.emit("js_generation_started", entry.id);
-          if (entry.stopped) cancel(entry);
           break;
         case "delta":
           if (entry.stopped) return;
@@ -21324,6 +21610,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       },
       onEvent,
       disconnect(error51) {
+        disconnectedError = error51;
         for (const entry of active.values()) {
           closeHistoryGate(entry.gate);
           entry.reject(error51);
@@ -21353,7 +21640,19 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function macroValues(body) {
     if (body.includes("::")) return body.split("::");
-    return body.replace(/\\,/g, "\0").split(",").map((value) => value.trim().replace(/\u0000/g, ","));
+    const values = [];
+    let value = "";
+    for (let index = 0; index < body.length; index++) {
+      if (body[index] === "\\" && body[index + 1] === ",") {
+        value += ",";
+        index++;
+      } else if (body[index] === ",") {
+        values.push(value.trim());
+        value = "";
+      } else value += body[index];
+    }
+    values.push(value.trim());
+    return values;
   }
   function randomChoice(body, roll) {
     const values = macroValues(body);
@@ -21388,7 +21687,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     "December"
   ];
   var DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  var FORMAT_TOKENS = /(YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|m|ss|s|A|a)/g;
+  var FORMAT_TOKENS = /(\[[^\]]*\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|m|ss|s|A|a)/g;
   function pad(value, width = 2) {
     return String(value).padStart(width, "0");
   }
@@ -21400,6 +21699,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const month = useUtc ? at.getUTCMonth() : at.getMonth();
     const day = useUtc ? at.getUTCDate() : at.getDate();
     return format.replace(FORMAT_TOKENS, (token) => {
+      if (token.startsWith("[")) return token.slice(1, -1);
       const hours = useUtc ? at.getUTCHours() : at.getHours();
       switch (token) {
         case "YYYY":
@@ -21546,7 +21846,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     }
     if (environment.macro_outlets && typeof environment.macro_outlets === "object") {
       const outlets = environment.macro_outlets;
-      passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_4, key) => outlets[key.trim()] ?? "" });
+      passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_4, key) => {
+        const name = key.trim();
+        return Object.hasOwn(outlets, name) ? outlets[name] : "";
+      } });
     }
     const card = environment.macro_card;
     if (card && typeof card === "object") {
@@ -21590,7 +21893,11 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         {
           regex: /{{time_UTC([-+]\d+)}}/gi,
           // ST prints the wall clock at that offset, not the device's.
-          replace: (_4, offset) => momentFormat(new Date(clock.getTime() + Number(offset) * 36e5), "HH:mm", true)
+          replace: (_4, offset) => {
+            const shifted = new Date(clock.getTime() + Number(offset) * 36e5);
+            if (Number.isNaN(shifted.getTime())) throw new Error("tavern_invalid_time_offset");
+            return momentFormat(shifted, "HH:mm", true);
+          }
         }
       );
     }
@@ -21639,21 +21946,166 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
     const maximum = match[2] === void 0 ? Number(match[1]) : match[2] === "" ? Infinity : Number(match[2]);
     return maximum > 1;
   }
-  function literalAlternatives(source) {
-    const alternatives = [""];
+  function unboundedAt(source, index) {
+    return source[index] === "*" || source[index] === "+" || source[index] === "{" && /^\{\d+,\}/.test(source.slice(index));
+  }
+  var wordRanges = [[48, 57], [65, 90], [95, 95], [97, 122]];
+  var spaceRanges = [
+    [9, 13],
+    [32, 32],
+    [160, 160],
+    [5760, 5760],
+    [8192, 8202],
+    [8232, 8233],
+    [8239, 8239],
+    [8287, 8287],
+    [12288, 12288],
+    [65279, 65279]
+  ];
+  function complementRanges(ranges) {
+    const complement = [];
+    let next = 0;
+    for (const [start, end] of [...ranges].sort((left, right) => left[0] - right[0])) {
+      if (end < next) continue;
+      if (next < start) complement.push([next, start - 1]);
+      next = end + 1;
+    }
+    if (next <= 1114111) complement.push([next, 1114111]);
+    return complement;
+  }
+  function shorthandRanges(escaped, ignoreCase, unicode) {
+    if (escaped === "d") return [[48, 57]];
+    if (escaped === "D") return [[0, 47], [58, 1114111]];
+    if (escaped === "w" || escaped === "W") {
+      const word = ignoreCase && unicode ? [...wordRanges, [383, 383], [8490, 8490]] : wordRanges;
+      return escaped === "w" ? word : complementRanges(word);
+    }
+    if (escaped === "s" || escaped === "S") {
+      return escaped === "s" ? spaceRanges : complementRanges(spaceRanges);
+    }
+    return null;
+  }
+  function caseFoldedAsciiClassRanges(choices, unicode) {
+    const ranges = [];
+    for (const choice of choices) {
+      if (choice.ranges) {
+        ranges.push(...choice.ranges);
+        continue;
+      }
+      const [start, end] = typeof choice === "string" ? [choice.codePointAt(0), choice.codePointAt(0)] : choice;
+      if (end > 127) return null;
+      for (let codePoint = start; codePoint <= end; codePoint++) {
+        const character = String.fromCharCode(codePoint);
+        const lower = character.toLowerCase().codePointAt(0);
+        const upper = character.toUpperCase().codePointAt(0);
+        ranges.push([codePoint, codePoint], [lower, lower], [upper, upper]);
+        if (unicode && lower === 107) ranges.push([8490, 8490]);
+        if (unicode && lower === 115) ranges.push([383, 383]);
+      }
+    }
+    return ranges;
+  }
+  function literalAlternatives(source, ignoreCase, unicode, dotAll) {
+    const alternatives = [[]];
+    const append = (choices, fold = true) => alternatives.at(-1).push(choices.flatMap((choice) => {
+      if (choice.ranges) return choice.ranges;
+      const [start, end] = typeof choice === "string" ? [choice.codePointAt(0), choice.codePointAt(0)] : choice;
+      if (!ignoreCase || !fold) return [[start, end]];
+      const foldedStart = String.fromCodePoint(start).toLowerCase().codePointAt(0);
+      const foldedEnd = String.fromCodePoint(end).toLowerCase().codePointAt(0);
+      if (!unicode && start === end && start >= 128 && foldedStart < 128) return [[start, end]];
+      return foldedStart <= foldedEnd ? [[start, end], [foldedStart, foldedEnd]] : [[start, end]];
+    }));
     let depth = 0;
-    let characterClass = false;
     for (let index = 0; index < source.length; index++) {
       const character = source[index];
       if (character === "\\") {
         const escaped = source[++index];
-        if (escaped === void 0 || /[bBdDsSwWpPkK0-9]/.test(escaped)) return null;
-        alternatives[alternatives.length - 1] += escaped;
-      } else if (characterClass) {
-        if (character === "]") characterClass = false;
-        else return null;
+        if (escaped === void 0 || /[bBpPkK1-9]/.test(escaped)) return null;
+        const rest = source.slice(index + 1);
+        const hex3 = escaped === "x" ? /^[0-9a-f]{2}/i.exec(rest)?.[0] : escaped === "u" ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
+        const codePoint = escaped === "u" && unicode && !hex3 ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
+        const shorthand = shorthandRanges(escaped, ignoreCase, unicode);
+        if (shorthand) {
+          append(shorthand, false);
+        } else if (hex3) {
+          append([String.fromCharCode(parseInt(hex3, 16))]);
+          index += hex3.length;
+        } else if (codePoint) {
+          append([String.fromCodePoint(parseInt(codePoint[1], 16))]);
+          index += codePoint[0].length;
+        } else if (escaped === "c") {
+          const letter = source[index + 1];
+          if (!letter || !/[a-z]/i.test(letter)) return null;
+          append([String.fromCharCode(letter.toUpperCase().charCodeAt(0) % 32)]);
+          index++;
+        } else if (escaped === "0") {
+          if (/^[0-9]/.test(rest)) return null;
+          append(["\0"]);
+        } else {
+          append([{ n: "\n", r: "\r", t: "	", v: "\v", f: "\f" }[escaped] ?? escaped]);
+        }
+      } else if (character === ".") {
+        append(dotAll ? [[0, 1114111]] : [[0, 9], [11, 12], [14, 8231], [8234, 1114111]], false);
       } else if (character === "[") {
-        characterClass = true;
+        let closing = index + 1;
+        for (; closing < source.length; closing++) {
+          if (source[closing] === "\\") closing++;
+          else if (source[closing] === "]") break;
+        }
+        const body = source.slice(index + 1, closing);
+        const negated = body.startsWith("^");
+        if (closing >= source.length || !body) return null;
+        const characters = [...negated ? body.slice(1) : body];
+        if (!characters.length) return null;
+        const choices = [];
+        for (let position = 0; position < characters.length; position++) {
+          if (characters[position] === "\\") {
+            const escaped = characters[position + 1];
+            const rest = characters.slice(position + 2, position + 10).join("");
+            const shorthand = shorthandRanges(escaped, ignoreCase, unicode);
+            const hex3 = escaped === "x" ? /^[0-9a-f]{2}/i.exec(rest)?.[0] : escaped === "u" ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
+            const codePoint = escaped === "u" && unicode && !hex3 ? /^\{([0-9a-f]{1,6})\}/i.exec(rest) : null;
+            let consumed = 1;
+            let choice;
+            if (shorthand) choice = { ranges: shorthand };
+            else if (hex3) {
+              choice = String.fromCharCode(parseInt(hex3, 16));
+              consumed += hex3.length;
+            } else if (codePoint) {
+              choice = String.fromCodePoint(parseInt(codePoint[1], 16));
+              consumed += codePoint[0].length;
+            } else if (escaped === "c" && /^[a-z]/i.test(rest)) {
+              choice = String.fromCharCode(rest[0].toUpperCase().charCodeAt(0) % 32);
+              consumed++;
+            } else if (escaped === "0" && !/^[0-9]/.test(rest)) choice = "\0";
+            else choice = { b: "\b", n: "\n", r: "\r", t: "	", v: "\v", f: "\f" }[escaped];
+            if (!choice && "\\^$.*+?()[]{}|/-".includes(escaped)) choice = escaped;
+            if (!choice || characters[position - 1] === "-" || characters[position + consumed + 1] === "-") return null;
+            choices.push(choice);
+            position += consumed;
+          } else if (characters[position] === "[") return null;
+          else if (characters[position + 1] === "-" && position + 2 < characters.length) {
+            if (characters[position + 2] === "\\") return null;
+            const start = characters[position].codePointAt(0);
+            const end = characters[position + 2].codePointAt(0);
+            if (start > end) return null;
+            choices.push([start, end]);
+            position += 2;
+          } else choices.push(characters[position]);
+        }
+        if (negated && ignoreCase) {
+          const excluded = caseFoldedAsciiClassRanges(choices, unicode);
+          if (!excluded) return null;
+          append([{ ranges: complementRanges(excluded) }]);
+        } else {
+          append(choices);
+        }
+        if (negated && !ignoreCase) {
+          const alternative = alternatives.at(-1);
+          alternative[alternative.length - 1] = complementRanges(alternative.at(-1));
+        }
+        index = closing;
       } else if (character === "(") {
         depth++;
         return null;
@@ -21661,63 +22113,142 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         depth--;
         return null;
       } else if (character === "|" && depth === 0) {
-        alternatives.push("");
+        alternatives.push([]);
+      } else if (character === "{") {
+        const identity = /^\{1(?:,1)?\}/.exec(source.slice(index));
+        if (!identity) return null;
+        index += identity[0].length - 1;
       } else if (".^$*+?{}".includes(character)) {
         return null;
       } else {
-        alternatives[alternatives.length - 1] += character;
+        append([character]);
       }
     }
     return alternatives.length > 1 ? alternatives : null;
+  }
+  function overlappingPrefix(left, right) {
+    const length = Math.min(left.length, right.length);
+    for (let index = 0; index < length; index++) {
+      if (!left[index].some(([start, end]) => right[index].some(([otherStart, otherEnd]) => start <= otherEnd && otherStart <= end))) return false;
+    }
+    return true;
+  }
+  function overlappingSimpleAtoms(left, right, ignoreCase, unicode, dotAll) {
+    if (!left || !right) return false;
+    const alternatives = literalAlternatives(`${left}|${right}`, ignoreCase, unicode, dotAll);
+    return alternatives?.length === 2 && alternatives.every((value) => value.length === 1) && overlappingPrefix(alternatives[0], alternatives[1]);
   }
   function assertWebRegexSafe(regex, ruleId) {
     const source = regex.source;
     const stack = [{ start: 0, contentStart: 0, repeated: false }];
     let lastAtom = null;
+    let previousAtom = null;
     for (let index = 0; index < source.length; index++) {
       const character = source[index];
       if (character === "\\") {
-        index++;
-        lastAtom = { repeated: false };
+        const start = index;
+        const escaped = source[++index];
+        const rest = source.slice(index + 1);
+        const hex3 = escaped === "x" ? /^[0-9a-f]{2}/i.exec(rest)?.[0] : escaped === "u" ? /^[0-9a-f]{4}/i.exec(rest)?.[0] : null;
+        const codePoint = escaped === "u" && (regex.unicode || regex.unicodeSets) && !hex3 ? /^\{[0-9a-f]{1,6}\}/i.exec(rest)?.[0] : null;
+        const controlLetter = escaped === "c" ? /^[a-z]/i.exec(rest)?.[0] : null;
+        index += (hex3 ?? codePoint ?? controlLetter ?? "").length;
+        previousAtom = lastAtom;
+        const atom = source.slice(start, index + 1);
+        lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom, raw: atom };
         continue;
       }
       if (character === "[") {
+        const start = index;
         while (++index < source.length) {
           if (source[index] === "\\") index++;
           else if (source[index] === "]") break;
         }
-        lastAtom = { repeated: false };
+        previousAtom = lastAtom;
+        const atom = source.slice(start, index + 1);
+        lastAtom = { repeated: false, atom: regex.ignoreCase ? atom.toLowerCase() : atom, raw: atom };
         continue;
       }
       if (character === "(") {
+        const opening = index;
         let contentStart = index + 1;
         if (source[contentStart] === "?") {
           contentStart += source.startsWith("?<=", contentStart) || source.startsWith("?<!", contentStart) ? 3 : 2;
           index = contentStart - 1;
         }
-        stack.push({ start: index, contentStart, repeated: false });
+        stack.push({
+          start: opening,
+          contentStart,
+          repeated: false,
+          parentAtom: lastAtom,
+          simpleGroup: !source.startsWith("?", opening + 1) || source.startsWith("?:", opening + 1)
+        });
+        previousAtom = null;
         lastAtom = null;
         continue;
       }
       if (character === ")" && stack.length > 1) {
         const group = stack.pop();
+        const child = lastAtom;
         group.end = index;
+        group.raw = source.slice(group.start, index + 1);
         stack.at(-1).repeated ||= group.repeated;
+        const content = source.slice(group.contentStart, index);
+        if (group.simpleGroup && content && [...content].every((atom) => !"\\/.^$*+?{}()[]|".includes(atom))) {
+          group.atom = regex.ignoreCase ? content.toLowerCase() : content;
+        } else if (group.simpleGroup && child?.atom && !child.repeated && content === child.raw) {
+          group.atom = child.atom;
+        }
+        previousAtom = group.parentAtom;
         lastAtom = group;
         continue;
       }
       if ("*+?{".includes(character)) {
         const repeats = repeatedAt(source, index);
+        const unbounded = unboundedAt(source, index);
+        const identity = character === "{" && /^\{1(?:,1)?\}/.test(source.slice(index));
+        if (unbounded && lastAtom?.atom && previousAtom?.unbounded && (lastAtom.atom === previousAtom.atom || overlappingSimpleAtoms(
+          lastAtom.atom,
+          previousAtom.atom,
+          regex.ignoreCase,
+          regex.unicode || regex.unicodeSets,
+          regex.dotAll
+        ))) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         if (repeats && lastAtom?.end !== void 0) {
-          const alternatives = literalAlternatives(source.slice(lastAtom.contentStart, lastAtom.end));
-          const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) => left !== right && (value.startsWith(other) || other.startsWith(value))));
+          const alternatives = literalAlternatives(
+            source.slice(lastAtom.contentStart, lastAtom.end),
+            regex.ignoreCase,
+            regex.unicode || regex.unicodeSets,
+            regex.dotAll
+          );
+          const ambiguous = alternatives?.some((value, left) => alternatives.some((other, right) => left !== right && overlappingPrefix(value, other)));
           if (lastAtom.repeated || ambiguous) throw new Error(`tavern_unsafe_regex: ${ruleId}`);
         }
-        if (lastAtom) lastAtom.repeated = true;
-        stack.at(-1).repeated = true;
+        if (lastAtom) {
+          lastAtom.repeated ||= !identity;
+          lastAtom.unbounded = unbounded;
+        }
+        stack.at(-1).repeated ||= !identity;
+        let quantified = character !== "{";
+        if (character === "{") {
+          const quantifier = /^\{\d+(?:,\d*)?\}/.exec(source.slice(index));
+          if (quantifier) {
+            index += quantifier[0].length - 1;
+            quantified = true;
+          }
+        }
+        if (quantified && source[index + 1] === "?") index++;
         continue;
       }
-      if (character !== "|") lastAtom = { repeated: false };
+      if (character === "|") {
+        previousAtom = null;
+        lastAtom = null;
+      } else {
+        const atom = String.fromCodePoint(source.codePointAt(index));
+        index += atom.length - 1;
+        previousAtom = lastAtom;
+        lastAtom = { repeated: false, atom: atom === "." || !"\\/.^$*+?{}()[]|".includes(atom) ? regex.ignoreCase ? atom.toLowerCase() : atom : null, raw: atom };
+      }
     }
   }
   function assertWebRegexSourceSafe(source, ruleId) {
@@ -21747,10 +22278,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         case 0:
           break;
         case 1:
-          find = substitute(find);
+          find = substitute(find, overrides);
           break;
         case 2:
-          find = substitute(find, {}, sanitizeRegexMacro);
+          find = substitute(find, overrides, sanitizeRegexMacro);
           break;
         default:
           throw new Error("tavern_unsupported: regex substitution mode");
@@ -21771,7 +22302,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
           for (const trim of rule.trimStrings) match = match.replaceAll(substitute(trim, overrides), "");
           return match;
         });
-        return substitute(captured);
+        return substitute(captured, overrides);
       });
       if (text.length > 10 * 1024 * 1024) throw new Error("tavern_regex_expansion_limit");
     }
@@ -21813,7 +22344,10 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
   }
   function matchKey(haystack, needle, entry, settings) {
     const regex = parseRegexFromString(needle);
-    if (regex) return regex.test(haystack);
+    if (regex) {
+      assertWebRegexSafe(regex, "worldbook key");
+      return regex.test(haystack);
+    }
     if (!(entry.caseSensitive ?? settings.case_sensitive)) {
       haystack = haystack.toLowerCase();
       needle = needle.toLowerCase();
@@ -21843,16 +22377,17 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
         if (activated.has(`${entry.world}.${entry.uid}`) || step > 0 && entry.excludeRecursion) return false;
         if (entry.constant) return true;
         const depth2 = Math.min(entry.scanDepth ?? settings.scan_depth, 1e3);
-        const haystack = depth2 <= 0 ? "" : "" + chat.slice(0, depth2).join("\n") + (injection ? "\n" + injection : "") + (recursive.length ? "\n" + recursive.join("\n") : "");
+        const direct = depth2 <= 0 ? "" : "" + chat.slice(0, depth2).join("\n") + (injection ? "\n" + injection : "");
+        const haystack = direct + (recursive.length ? (direct ? "\n" : "") + "" + recursive.join("\n") : "");
         if (!entry.key.find((key) => {
-          const value = substitute(key);
-          return value && matchKey(haystack, value.trim(), entry, settings);
+          const value = substitute(key).trim();
+          return value && matchKey(haystack, value, entry, settings);
         })) return false;
         if (!entry.selective || !entry.keysecondary.length) return true;
         let any2 = false, all = true;
         for (const key of entry.keysecondary) {
-          const value = substitute(key);
-          const matches = value && matchKey(haystack, value.trim(), entry, settings);
+          const value = substitute(key).trim();
+          const matches = value && matchKey(haystack, value, entry, settings);
           if (matches) any2 = true;
           else all = false;
           if (entry.selectiveLogic === 0 && matches) return true;
@@ -21892,8 +22427,13 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
       if (!text) continue;
       if (entry.position === 7) {
         if (typeof entry.outletName !== "string" || entry.outletName.length === 0) continue;
-        outlets[entry.outletName] = Object.hasOwn(outlets, entry.outletName) ? `${outlets[entry.outletName]}
-${text}` : text;
+        Object.defineProperty(outlets, entry.outletName, {
+          value: Object.hasOwn(outlets, entry.outletName) ? `${outlets[entry.outletName]}
+${text}` : text,
+          writable: true,
+          enumerable: true,
+          configurable: true
+        });
       } else if (entry.position === 4) {
         let group = depth.find((group2) => group2.depth === entry.depth && group2.role === (entry.role ?? 0));
         if (!group) {
@@ -21907,12 +22447,22 @@ ${text}` : text;
   }
 
   // macro_environment.js
-  function macroEnvironment(snapshot2, overrides = {}) {
-    const messages = snapshot2.messages;
+  function messageMacroState(messages) {
     const available = (message) => !message.swipes || message.swipe_id < message.swipes.length;
     const last = messages.findLast(available);
     const lastIndex = messages.indexOf(last);
     const current = messages.at(-1);
+    return {
+      lastmessage: last?.text ?? "",
+      lastmessageid: lastIndex < 0 ? "" : String(lastIndex),
+      lastusermessage: messages.findLast((message) => message.role === "user" && available(message))?.text ?? "",
+      lastcharmessage: messages.findLast((message) => message.role === "assistant" && available(message))?.text ?? "",
+      lastswipeid: current?.swipes ? String(current.swipes.length) : "",
+      currentswipeid: current && Number.isInteger(current.swipe_id) ? String(current.swipe_id + 1) : "",
+      allchatrange: messages.length ? `0-${messages.length - 1}` : ""
+    };
+  }
+  function macroEnvironment(snapshot2, overrides = {}) {
     return {
       ...snapshot2.macro_environment,
       // ST keys {{pick}} on the chat file; snaphots without one keep it unsupported.
@@ -21928,13 +22478,7 @@ ${text}` : text;
         alternate: Array.isArray(snapshot2.greetings?.alternate_greetings) ? snapshot2.greetings.alternate_greetings : []
       },
       macro_budget: snapshot2.host_budget && typeof snapshot2.host_budget === "object" ? snapshot2.host_budget : null,
-      lastmessage: last?.text ?? "",
-      lastmessageid: lastIndex < 0 ? "" : String(lastIndex),
-      lastusermessage: messages.findLast((message) => message.role === "user" && available(message))?.text ?? "",
-      lastcharmessage: messages.findLast((message) => message.role === "assistant" && available(message))?.text ?? "",
-      lastswipeid: current ? String(current.swipes.length) : "",
-      currentswipeid: current ? String(current.swipe_id + 1) : "",
-      allchatrange: messages.length ? `0-${messages.length - 1}` : "",
+      ...messageMacroState(snapshot2.messages),
       ...overrides.char === void 0 ? {} : { group: overrides.char, charifnotgroup: overrides.char, groupnotmuted: overrides.char },
       ...overrides
     };
@@ -22045,6 +22589,21 @@ ${block.trim()}
     if (seed) overrides.macro_seed = seed;
     if (time3) overrides.macro_time = time3;
     return overrides;
+  }
+  function textSnapshot(snapshot2, variables, regexes) {
+    return {
+      conversation_id: snapshot2.conversation_id,
+      macro_environment: snapshot2.macro_environment,
+      messages: snapshot2.messages,
+      depth_prompt: snapshot2.depth_prompt,
+      creator_notes: snapshot2.creator_notes,
+      character_version: snapshot2.character_version,
+      greetings: snapshot2.greetings,
+      host_budget: snapshot2.host_budget,
+      outlets: snapshot2.outlets,
+      variables,
+      regexes
+    };
   }
   function textContext(snapshot2, overrides = {}) {
     const environment = macroEnvironment(snapshot2, overrides);
@@ -22165,11 +22724,13 @@ ${block.trim()}
       const examples = parseExamples(fields.dialogue_examples, snapshot2.macro_environment.user, snapshot2.macro_environment.char);
       const names = settings.names_behavior ?? 0;
       if (![-1, 0, 2].includes(names) && (include_history || names !== 1)) throw new Error("tavern_unsupported: completion message names");
+      const includeNames = snapshot2.worldbooks?.settings?.data?.include_names === true;
+      const scanText = (role, content) => includeNames ? `${snapshot2.macro_environment[role === "user" ? "user" : "char"]}: ${content}` : content;
       let regexed = hasOverride ? historyOverride.prompts.map((message) => ({
         id: null,
         source: "history_override",
         ...message,
-        scan: `${snapshot2.macro_environment[message.role === "user" ? "user" : "char"]}: ${message.content}`
+        scan: scanText(message.role, message.content)
       })) : history.map((message, index) => {
         let content = getRegexedString(
           message.content,
@@ -22183,7 +22744,7 @@ ${block.trim()}
           id: message.id,
           role: message.role,
           content: content.replace(/\r/g, ""),
-          scan: `${snapshot2.macro_environment[message.role === "user" ? "user" : "char"]}: ${content.replace(/\r/g, "")}`
+          scan: scanText(message.role, content.replace(/\r/g, ""))
         };
       });
       if (!hasOverride && options?.max_chat_history != null) regexed = regexed.reverse().slice(0, options.max_chat_history).reverse();
@@ -22203,8 +22764,10 @@ ${block.trim()}
       if (budget_exceeded || remainingBudget !== null && remainingBudget < 0) return result({ error: "prompt_budget_exceeded" });
       if (!include_history || skip_history) return result({ worldbook, outlets: worldbookOutlets, skip_history, fields, examples });
       const separator = substitute(settings.new_chat_prompt ?? "");
-      const capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
-      const candidates = input_inside_history ? [...regexed, { id: null, role: "user", content: user_input }] : regexed;
+      let capacity = remainingBudget === null ? Infinity : remainingBudget - tokens(separator);
+      if (capacity < 0) return result({ error: "prompt_budget_exceeded" });
+      const inputMessage = input_inside_history ? { id: null, role: "user", content: user_input } : null;
+      const candidates = inputMessage ? [...regexed, inputMessage] : regexed;
       const depthEntries = prepareDepthEntries(worldbook, note, depthText, substitute);
       candidates.reverse();
       let inserted = 0;
@@ -22214,19 +22777,21 @@ ${block.trim()}
         inserted += atDepth.length;
       }
       candidates.reverse();
-      const messages = [];
-      for (const message of candidates) {
-        const content = substitute(message.content);
-        if (tokens(content) > capacity) break;
-        const { scan, ...prepared } = message;
-        messages.push({ ...prepared, content });
-      }
-      let empty_input = regexed[0]?.role === "assistant" ? settings.send_if_empty ?? "" : "";
+      let empty_input = !inputMessage && regexed.at(-1)?.role === "assistant" ? settings.send_if_empty ?? "" : "";
       if (tokens(empty_input) > capacity) empty_input = "";
-      const collectionTokens = tokens(separator) + tokens(empty_input) + messages.reduce((sum, message) => sum + tokens(message.content), 0);
-      if (remainingBudget !== null && collectionTokens + (input_inside_history ? 0 : tokens(user_input)) > remainingBudget) {
-        return result({ error: "prompt_budget_exceeded" });
+      capacity -= tokens(empty_input);
+      const messages = [];
+      let inputIncluded = !inputMessage;
+      for (const message of [...candidates].reverse()) {
+        const content = substitute(message.content);
+        const cost = tokens(content) - (message === inputMessage ? tokens(user_input) : 0);
+        if (cost > capacity) break;
+        capacity -= cost;
+        if (message === inputMessage) inputIncluded = true;
+        const { scan, ...prepared } = message;
+        messages.unshift({ ...prepared, content });
       }
+      if (!inputIncluded) return result({ error: "prompt_budget_exceeded" });
       return result({ separator, messages, empty_input, worldbook, outlets: worldbookOutlets, fields, examples });
     } catch (error51) {
       for (const scope of Object.keys(variables)) {
@@ -22254,6 +22819,7 @@ ${block.trim()}
       const context = await send("historyContext", { epoch, user_input, ordered_prompts, preparation });
       if (stopped()) throw new Error("generation_cancelled");
       context.worldbook_removed = await loadEntries(context.snapshot.worldbooks);
+      if (stopped()) throw new Error("generation_cancelled");
       variables.ensureReady();
       context.snapshot.variables = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
       const result = JSON.parse(prepareHistoryPreview(JSON.stringify(context)));
@@ -22288,12 +22854,7 @@ ${block.trim()}
       variables.ensureReady();
       const values = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
       const result = JSON.parse(prepare(JSON.stringify({
-        snapshot: {
-          macro_environment: snapshot2.macro_environment,
-          messages: snapshot2.messages,
-          variables: values,
-          regexes: getRegexes()
-        },
+        snapshot: textSnapshot(snapshot2, values, getRegexes()),
         text: user_input,
         sendIfEmpty: snapshot2.send_if_empty ?? ""
       })));
@@ -22327,12 +22888,12 @@ ${block.trim()}
       variables.ensureReady();
       const finalInput = is_final ? text : "";
       const values = Object.fromEntries(["global", "chat"].map((scope) => [scope, { variables_json: JSON.stringify(variables.api.getVariables({ type: scope })) }]));
-      const result = JSON.parse(prepareOutput(JSON.stringify({ snapshot: {
-        macro_environment: snapshot2.macro_environment,
-        messages: snapshot2.messages,
-        variables: values,
-        regexes: getRegexes()
-      }, text: finalInput, delta, is_final })));
+      const result = JSON.parse(prepareOutput(JSON.stringify({
+        snapshot: textSnapshot(snapshot2, values, getRegexes()),
+        text: finalInput,
+        delta,
+        is_final
+      })));
       const writes = Object.entries(result.variables).map(([scope, value]) => [scope, variables.prepareWrite(value, { type: scope })]);
       for (const [, write] of writes) write.apply();
       let rejected;
@@ -29180,11 +29741,26 @@ ${end.comment}` : end.comment;
       replace: applyFormatVariable
     }
   ];
+  var waitingMacros = /* @__PURE__ */ new Map();
+  var frameMacros = /* @__PURE__ */ new WeakMap();
+  function removeMacro(macro) {
+    const index = macros.indexOf(macro);
+    const waiting = waitingMacros.get(macro.regex.source);
+    if (index !== -1) {
+      const next = waiting?.shift();
+      if (next) macros.splice(index, 1, next);
+      else macros.splice(index, 1);
+    } else if (waiting) {
+      const pendingIndex = waiting.indexOf(macro);
+      if (pendingIndex !== -1) waiting.splice(pendingIndex, 1);
+    }
+    if (waiting?.length === 0) waitingMacros.delete(macro.regex.source);
+  }
   function demacroOnPrompt(event_data, dry_run) {
     if (dry_run) return;
     for (const message of event_data.prompt) {
       if (!message.content) continue;
-      for (const macro of macros) {
+      for (const macro of [...macros]) {
         const replace = (text) => {
           macro.regex.lastIndex = 0;
           return text.replace(macro.regex, (substring, ...args) => macro.replace({ role: message.role }, substring, ...args));
@@ -29199,21 +29775,37 @@ ${end.comment}` : end.comment;
     }
   }
   function registerMacroLike(regex, replace) {
-    if (!macros.some((macro) => macro.regex.source === regex.source)) {
-      macros.push({ regex, replace });
-    }
-    return { unregister: () => unregisterMacroLike(regex) };
+    const registered = { regex, replace };
+    if (macros.some((macro) => macro.regex.source === regex.source)) {
+      const waiting = waitingMacros.get(regex.source) ?? [];
+      waiting.push(registered);
+      waitingMacros.set(regex.source, waiting);
+    } else macros.push(registered);
+    return { unregister: () => removeMacro(registered) };
   }
   function _registerMacroLike(regex, replace) {
-    const { unregister } = registerMacroLike(regex, replace);
-    $(this).on("pagehide", unregister);
+    const registration = registerMacroLike(regex, replace);
+    let owned = frameMacros.get(this);
+    if (!owned) {
+      owned = /* @__PURE__ */ new Map();
+      frameMacros.set(this, owned);
+    }
+    const registrations = owned.get(regex.source) ?? [];
+    const unregister = () => {
+      const index = registrations.indexOf(unregister);
+      if (index === -1) return;
+      registrations.splice(index, 1);
+      if (!registrations.length) owned.delete(regex.source);
+      registration.unregister();
+      this.removeEventListener("pagehide", unregister);
+    };
+    registrations.push(unregister);
+    owned.set(regex.source, registrations);
+    this.addEventListener("pagehide", unregister);
     return { unregister };
   }
-  function unregisterMacroLike(regex) {
-    const index = macros.findIndex((macro) => macro.regex.source === regex.source);
-    if (index !== -1) {
-      macros.splice(index, 1);
-    }
+  function _unregisterMacroLike(regex) {
+    frameMacros.get(this)?.get(regex.source)?.[0]?.();
   }
 
   // regex_host.ts
@@ -29228,7 +29820,7 @@ ${end.comment}` : end.comment;
     variables: queue.hasMessageVariables(index) ? [queue.api.getVariables({ type: "message", message_id: index })] : void 0
   }));
   function bindMacroLike(frame) {
-    return { registerMacroLike: _registerMacroLike.bind(frame), unregisterMacroLike };
+    return { registerMacroLike: _registerMacroLike.bind(frame), unregisterMacroLike: _unregisterMacroLike.bind(frame) };
   }
   function initializeRegexes(bootstrap, variables, send, substitute, refresh, lodash2, jquery) {
     _2 = lodash2;
@@ -29264,10 +29856,29 @@ ${end.comment}` : end.comment;
     async function save(changes) {
       queue.ensureReady();
       const captured = changes.map((change) => ({ target: store(change.scope), scope: change.scope, enabled: change.enabled, rules: _2.cloneDeep(change.rules) }));
-      JSON.stringify(captured.map((change) => change.rules), (_key, value) => {
+      for (const change of captured) {
+        if (typeof change.enabled !== "boolean" || !Array.isArray(change.rules) || change.rules.length > 2e3) {
+          throw new Error("tavern_invalid_regex_options");
+        }
+        const ids = /* @__PURE__ */ new Set();
+        for (const rule of change.rules) {
+          if (!rule || typeof rule !== "object" || Array.isArray(rule) || typeof rule.id !== "string" || ids.has(rule.id) || !["scriptName", "findRegex", "replaceString"].every((key) => rule[key] === void 0 || typeof rule[key] === "string") || !["disabled", "markdownOnly", "promptOnly", "runOnEdit"].every((key) => rule[key] === void 0 || typeof rule[key] === "boolean") || !["minDepth", "maxDepth"].every((key) => rule[key] === void 0 || rule[key] === null || typeof rule[key] === "number") || rule.substituteRegex !== void 0 && (!Number.isInteger(rule.substituteRegex) || rule.substituteRegex < 0 || rule.substituteRegex > 2) || rule.placement !== void 0 && (!Array.isArray(rule.placement) || !rule.placement.every((value) => Number.isSafeInteger(value) && value >= 0)) || rule.trimStrings !== void 0 && (!Array.isArray(rule.trimStrings) || !rule.trimStrings.every((value) => typeof value === "string"))) {
+            throw new Error("tavern_invalid_regex_options");
+          }
+          ids.add(rule.id);
+        }
+      }
+      const json2 = JSON.stringify(captured.map((change) => ({
+        scope: change.scope,
+        owner: change.target.owner,
+        revision: change.target.revision,
+        enabled: change.enabled,
+        rules: change.rules
+      })), (_key, value) => {
         if (typeof value === "number" && !Number.isFinite(value)) throw new Error("tavern_invalid_regex_number");
         return value;
       });
+      if (new TextEncoder().encode(json2).length > 10 * 1024 * 1024) throw new Error("tavern_invalid_regex_options");
       for (const change of captured) {
         if (!change.enabled) continue;
         for (const rule of change.rules) {
@@ -29293,11 +29904,26 @@ ${end.comment}` : end.comment;
     async function replaceTavernRegexes(rules, option = {}) {
       queue.ensureReady();
       if (!Array.isArray(rules)) throw new TypeError("tavern_regexes_must_be_array");
-      for (const rule of rules) if (rule.script_name === "") rule.script_name = `${bootstrap.labels.unnamedRegex}-${rule.id}`;
-      const convert = (items) => items.map(from_tavern_regex);
+      if (option.type === void 0 && rules.some((rule) => rule?.scope !== void 0 && !["global", "character"].includes(rule.scope))) throw new Error("tavern_invalid_regex_options");
+      rules = rules.map((rule) => rule.script_name === "" ? { ...rule, script_name: `${bootstrap.labels.unnamedRegex}-${rule.id}` } : rule);
+      const convert = (items, scope2, allowMove = false) => {
+        const stored = new Map(store(scope2).rules.map((rule) => [rule.id, rule]));
+        const other = allowMove ? new Map((stores2[scope2 === "global" ? "character" : "global"]?.rules ?? []).map((rule) => [rule.id, rule])) : void 0;
+        const knownPlacements = new Set(Object.values(regex_placement));
+        return items.map((item) => {
+          const previous = stored.get(item.id) ?? other?.get(item.id);
+          const edited = from_tavern_regex(item);
+          return {
+            ...previous,
+            ...edited,
+            substituteRegex: previous?.substituteRegex ?? 0,
+            placement: [...edited.placement, ...(previous?.placement ?? []).filter((value) => !knownPlacements.has(value))]
+          };
+        });
+      };
       if (option.type !== void 0) {
         const scope2 = namedScope(option);
-        return save([{ scope: scope2, enabled: store(scope2).enabled, rules: convert(rules) }]);
+        return save([{ scope: scope2, enabled: store(scope2).enabled, rules: convert(rules, scope2) }]);
       }
       const scope = option.scope ?? "all";
       if (!["all", "global", "character"].includes(scope)) throw new Error("tavern_invalid_regex_options");
@@ -29306,12 +29932,13 @@ ${end.comment}` : end.comment;
       return save(scopes.map((key) => ({
         scope: key,
         enabled: stores2[key].enabled,
-        rules: convert(rules.filter((rule) => (rule.scope === "global" ? "global" : "character") === key))
+        rules: convert(rules.filter((rule) => (rule.scope ?? (scope === "all" ? "character" : scope)) === key), key, scope === "all")
       })));
     }
     function apply(text, source, destination, options = {}) {
       queue.ensureReady();
-      const placement = { user_input: 1, ai_output: 2, slash_command: 3, world_info: 5, reasoning: 6 }[source];
+      const placements = { user_input: 1, ai_output: 2, slash_command: 3, world_info: 5, reasoning: 6 };
+      const placement = Object.hasOwn(placements, source) ? placements[source] : void 0;
       if (!placement || !["display", "prompt"].includes(destination)) throw new Error("tavern_invalid_regex_options");
       for (const key of Object.keys(options)) if (!["depth", "character_name"].includes(key)) throw new Error(`tavern_unsupported: regex option ${key}`);
       const rules = scopeOrder.filter((key) => stores2[key]?.enabled).flatMap((key) => stores2[key].rules);
@@ -29322,20 +29949,35 @@ ${end.comment}` : end.comment;
         characterOverride: options.character_name
       }, substitute);
       result = substitute(result, options.character_name === void 0 ? {} : { char: options.character_name });
-      for (const macro of macros) result = result.replace(macro.regex, (substring, ...args) => macro.replace({
-        role: source === "user_input" ? "user" : source === "ai_output" ? "assistant" : "system",
-        message_id: options.depth !== void 0 ? bootstrap.messages.length - options.depth - 1 : void 0
-      }, substring, ...args));
+      for (const macro of [...macros]) {
+        macro.regex.lastIndex = 0;
+        result = result.replace(macro.regex, (substring, ...args) => macro.replace({
+          role: source === "user_input" ? "user" : source === "ai_output" ? "assistant" : "system",
+          message_id: options.depth !== void 0 ? bootstrap.messages.length - options.depth - 1 : void 0
+        }, substring, ...args));
+      }
       return result;
     }
     return {
       api: {
         getTavernRegexes,
         replaceTavernRegexes,
-        updateTavernRegexesWith: async (updater, option) => {
-          const result = await updater(getTavernRegexes(option));
-          await replaceTavernRegexes(result, option);
-          return result;
+        updateTavernRegexesWith: async (updater, option, validate = () => {
+        }) => {
+          const selected = _2.cloneDeep(option);
+          const original = getTavernRegexes(selected);
+          const scopes = selected?.type !== void 0 ? [selected.type] : ["global", "character"].filter((scope) => selected?.scope === void 0 || selected.scope === "all" || selected.scope === scope);
+          const bindings = scopes.map((scope) => ({
+            scope,
+            owner: stores2[scope]?.owner,
+            revision: stores2[scope]?.revision,
+            enabled: stores2[scope]?.enabled
+          }));
+          const result = await updater(_2.cloneDeep(original));
+          validate();
+          if (bindings.some((binding) => stores2[binding.scope]?.owner !== binding.owner || stores2[binding.scope]?.revision !== binding.revision || stores2[binding.scope]?.enabled !== binding.enabled) || !_2.isEqual(getTavernRegexes(selected), original)) throw new Error("tavern_conflict: regex state changed during update");
+          await replaceTavernRegexes(result, selected);
+          return getTavernRegexes(selected);
         },
         isCharacterTavernRegexesEnabled: () => {
           queue.ensureReady();
@@ -29350,11 +29992,25 @@ ${end.comment}` : end.comment;
         queue.ensureReady();
         return _2.cloneDeep(stores2);
       },
-      setEnabled: (scope, enabled) => save([{ scope, enabled, rules: store(scope).rules }]),
-      setRuleEnabled: (scope, index, enabled) => {
-        const rules = _2.cloneDeep(store(scope).rules);
-        rules[index].disabled = !enabled;
-        return save([{ scope, enabled: store(scope).enabled, rules }]);
+      setEnabled: async (scope, enabled, owner, revision) => {
+        const selected = store(scope);
+        if (selected.owner !== owner || revision !== void 0 && selected.revision !== revision) {
+          throw new Error("tavern_conflict: regex binding changed");
+        }
+        await save([{ scope, enabled, rules: selected.rules }]);
+        return selected.revision;
+      },
+      setRuleEnabled: async (scope, id, enabled, owner, revision) => {
+        const selected = store(scope);
+        if (selected.owner !== owner || revision !== void 0 && selected.revision !== revision) {
+          throw new Error("tavern_conflict: regex binding changed");
+        }
+        const rules = _2.cloneDeep(selected.rules);
+        const target = rules.find((rule) => rule.id === id);
+        if (!target) throw new Error("tavern_conflict: regex rule removed");
+        target.disabled = !enabled;
+        await save([{ scope, enabled: selected.enabled, rules }]);
+        return selected.revision;
       },
       replaceSnapshots: (incoming) => {
         queue.ensureReady();
@@ -29365,6 +30021,11 @@ ${end.comment}` : end.comment;
   }
 
   // messages.ts
+  function assertCorePayloadSize(value) {
+    if (new TextEncoder().encode(JSON.stringify(value)).length > 10 * 1024 * 1024) {
+      throw new Error("prompt_expansion_limit");
+    }
+  }
   function createMessages(snapshot2, variables, send, refresh, lodash2) {
     const messages = snapshot2.messages;
     let transcript = snapshot2.transcript;
@@ -29373,14 +30034,19 @@ ${end.comment}` : end.comment;
       for (const key of Object.keys(options)) {
         if (!["role", "hide_state", "include_swipes"].includes(key)) throw new Error(`tavern_unsupported: getChatMessages.${key}`);
       }
+      if (options.role !== void 0 && !["all", "user", "assistant", "system"].includes(options.role) || options.hide_state !== void 0 && !["all", "hidden", "unhidden"].includes(options.hide_state) || options.include_swipes !== void 0 && typeof options.include_swipes !== "boolean") {
+        throw new Error("tavern_invalid_message_query");
+      }
       const expression = String(range).replaceAll("{{lastMessageId}}", String(messages.length - 1));
       if (expression.includes("{{")) throw new Error("tavern_unsupported: message range macro");
       const matched = /^(-?\d+)(?:-(-?\d+))?$/.exec(expression);
       if (!matched || !messages.length) return [];
-      const clamp = (value) => Math.max(0, Math.min(messages.length - 1, value < 0 ? messages.length + value : value));
-      const ends = [clamp(Number(matched[1])), clamp(Number(matched[2] ?? matched[1]))].sort((a, b) => a - b);
+      const normalize = (value) => value < 0 ? messages.length + value : value;
+      const ends = [normalize(Number(matched[1])), normalize(Number(matched[2] ?? matched[1]))].sort((a, b) => a - b);
+      const first = Math.max(0, ends[0]);
+      const last = Math.min(messages.length - 1, ends[1]);
       const output = [];
-      for (let index = ends[0]; index <= ends[1]; index++) {
+      for (let index = first; index <= last; index++) {
         const message = messages[index];
         if (options.role && options.role !== "all" && options.role !== message.role) continue;
         if (options.hide_state && options.hide_state !== "all" && options.hide_state === "hidden" !== message.is_hidden) continue;
@@ -29404,19 +30070,25 @@ ${end.comment}` : end.comment;
       }
       return lodash2.cloneDeep(output);
     }
-    async function setChatMessages(changes, { refresh: mode = "affected" } = {}) {
+    async function setChatMessages(changes, options = {}) {
       variables.ensureReady();
+      for (const key of Object.keys(options)) {
+        if (key !== "refresh") throw new Error(`tavern_unsupported: setChatMessages.${key}`);
+      }
+      const { refresh: mode = "affected" } = options;
       if (!Array.isArray(changes) || !["none", "affected", "all"].includes(mode)) throw new Error("tavern_unsupported: setChatMessages options");
       const merged = /* @__PURE__ */ new Map();
       for (const change of changes) {
-        if (!change || !Number.isInteger(change.message_id)) throw new TypeError("tavern_message_out_of_range");
+        const messageId = change?.message_id;
+        if (!Number.isInteger(messageId)) throw new TypeError("tavern_message_out_of_range");
         for (const key of Object.keys(change)) {
           if (!["message_id", "message", "data", "swipes_data"].includes(key)) throw new Error(`tavern_unsupported: setChatMessages.${key}`);
         }
-        const index = change.message_id < 0 ? messages.length + change.message_id : change.message_id;
+        const index = messageId < 0 ? messages.length + messageId : messageId;
         if (index < 0 || index >= messages.length) continue;
-        if (change.message !== void 0 && typeof change.message !== "string") throw new TypeError("tavern_message_must_be_string");
-        merged.set(index, { ...merged.get(index), ...change });
+        const captured = { ...merged.get(index), ...change, message_id: messageId };
+        if (captured.message !== void 0 && typeof captured.message !== "string") throw new TypeError("tavern_message_must_be_string");
+        merged.set(index, captured);
       }
       const prepared = [...merged].sort(([a], [b]) => a - b).map(([index, change]) => {
         const message = messages[index];
@@ -29429,9 +30101,16 @@ ${end.comment}` : end.comment;
           message,
           text: change.message,
           write: change.data !== void 0 ? variables.prepareWrite(change.data, { type: "message", message_id: index }) : void 0,
-          swipes: swiped ? message.swipe_ids.map((id, i2) => ({ id, write: variables.prepareMessageWrite(id, change.swipes_data[i2] ?? {}) })) : []
+          swipes: swiped ? message.swipe_ids.map((id, i2) => ({ id, write: variables.prepareMessageWrite(id, change.swipes_data[i2]) })) : []
         };
       });
+      const changesForCore = (forSize = false) => prepared.map((item) => ({
+        id: item.message.id,
+        text: item.text,
+        variables: item.write?.[forSize ? "sizeCommand" : "command"](),
+        swipe_variables: item.swipes.length ? item.swipes.map((swipe) => swipe.write[forSize ? "sizeCommand" : "command"]()) : void 0
+      }));
+      assertCorePayloadSize(changesForCore(true));
       for (const item of prepared) {
         if (item.text !== void 0) item.message.text = item.text;
         item.write?.apply();
@@ -29441,12 +30120,7 @@ ${end.comment}` : end.comment;
         const result = await send("setMessages", {
           epoch: snapshot2.epoch,
           expected_transcript: transcript,
-          changes: prepared.map((item) => ({
-            id: item.message.id,
-            text: item.text,
-            variables: item.write?.command(),
-            swipe_variables: item.swipes.length ? item.swipes.map((swipe) => swipe.write.command()) : void 0
-          }))
+          changes: changesForCore()
         });
         transcript = result.transcript;
         for (const item of prepared) {
@@ -29454,7 +30128,7 @@ ${end.comment}` : end.comment;
           for (const swipe of item.swipes) swipe.write.accept(result.updated_variables[swipe.id]);
         }
       });
-      await refresh(prepared.map((item) => item.index), mode);
+      await refresh(prepared.filter((item) => messages[item.index]?.id === item.message.id).map((item) => item.index), mode);
     }
     async function createChatMessages(creating, options = {}) {
       variables.ensureReady();
@@ -29462,7 +30136,9 @@ ${end.comment}` : end.comment;
       for (const key of Object.keys(options)) {
         if (!["refresh", "insert_at", "insert_before"].includes(key)) throw new Error(`tavern_unsupported: createChatMessages.${key}`);
       }
-      if ((insert_at ?? insert_before) !== "end") throw new Error("tavern_unsupported: createChatMessages insertion position");
+      if (insert_at !== void 0 && insert_at !== "end" || insert_before !== "end") {
+        throw new Error("tavern_unsupported: createChatMessages insertion position");
+      }
       if (!Array.isArray(creating) || !["none", "affected", "all"].includes(mode)) throw new TypeError("tavern_invalid_message_creation");
       const captured = creating.map((item) => {
         if (!item || !["user", "assistant", "system"].includes(item.role) || typeof item.message !== "string") throw new TypeError("tavern_invalid_message_creation");
@@ -29470,23 +30146,38 @@ ${end.comment}` : end.comment;
           if (!["role", "message", "data", "is_hidden"].includes(key)) throw new Error(`tavern_unsupported: createChatMessages.${key}`);
         }
         if (item.is_hidden !== void 0 && item.is_hidden !== false) throw new Error("tavern_unsupported: hidden messages");
-        if (item.data !== void 0 && !lodash2.isPlainObject(item.data)) throw new TypeError("tavern_variables_must_be_object");
-        return JSON.parse(JSON.stringify({ role: item.role, message: item.message, data: item.data }));
+        const data = item.data;
+        if (data !== void 0 && !lodash2.isPlainObject(data)) throw new TypeError("tavern_variables_must_be_object");
+        const projected = JSON.parse(JSON.stringify({ role: item.role, message: item.message, data }));
+        if (!["user", "assistant", "system"].includes(projected.role) || typeof projected.message !== "string") {
+          throw new TypeError("tavern_invalid_message_creation");
+        }
+        if (data !== void 0 && !lodash2.isPlainObject(projected.data)) throw new TypeError("tavern_variables_must_be_object");
+        return projected;
       });
+      assertCorePayloadSize(captured);
       let first = 0;
+      let createdIds = [];
       await variables.enqueue(async () => {
         const saved = await send("createMessages", { epoch: snapshot2.epoch, expected_transcript: transcript, messages: captured });
         first = messages.length;
+        createdIds = saved.messages.map((message) => message.id);
         variables.appendSnapshots(saved.variables);
         messages.push(...saved.messages);
         transcript = saved.transcript;
       });
-      const indices = captured.map((_4, index) => first + index);
+      const indices = createdIds.map((_4, index) => first + index);
       if (mode === "affected") {
-        await Promise.all(indices.map(async (index) => {
+        for (const [offset, originalIndex] of indices.entries()) {
+          const id = createdIds[offset];
+          const currentIndex = () => messages[originalIndex]?.id === id ? originalIndex : messages.findIndex((message) => message.id === id);
+          let index = currentIndex();
+          if (index < 0) continue;
           await eventSource.emit(messages[index].role === "user" ? "message_sent" : "message_received", index, "extension");
+          index = currentIndex();
+          if (index < 0) continue;
           await refresh([index], "affected");
-        }));
+        }
       } else {
         await refresh(indices, mode);
       }
@@ -29506,6 +30197,17 @@ ${end.comment}` : end.comment;
 
   // upstream/script_iframe.ts
   function createScriptDocument(content, hostUrl) {
+    const source = content.match(/^\s*((`|~)\2{2,})(?!\2)[^\n]*\r?\n([\s\S]*?)\r?\n\1\2*\s*$/)?.[3] ?? content;
+    const module = /<\/script(?=[\s/>])/i.test(source) ? `<script data-ke-script-loader>
+(() => {
+  const script = document.createElement('script');
+  script.type = 'module';
+  script.textContent = ${JSON.stringify(source).replaceAll("<", "\\u003c")};
+  document.body.append(script);
+})();
+<\/script>` : `<script type="module">
+${source}
+<\/script>`;
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -29516,9 +30218,7 @@ ${end.comment}` : end.comment;
 <script>parent.bindTavernFrame(window);<\/script>
 </head>
 <body>
-<script type="module">
-${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
-<\/script>
+${module}
 </body>
 </html>
 `;
@@ -29611,14 +30311,19 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     if (entries.length > MAX_UID || entries.some((entry) => entry.uid !== void 0 && (!Number.isSafeInteger(entry.uid) || entry.uid < 0))) {
       throw new Error("tavern_invalid_worldbook_uid");
     }
+    const requested = new Set(entries.map((entry) => entry.uid).filter((uid) => uid !== void 0));
     const uid_set = /* @__PURE__ */ new Set();
     const handle_uid_collision = (index) => {
+      if (index !== void 0 && !uid_set.has(index)) {
+        uid_set.add(index);
+        return index;
+      }
       if (index === void 0) {
         index = _3.random(0, MAX_UID - 1);
       }
       let i2 = 1;
       while (i2 <= MAX_UID) {
-        if (!uid_set.has(index)) {
+        if (!uid_set.has(index) && !requested.has(index)) {
           uid_set.add(index);
           return index;
         }
@@ -29704,14 +30409,25 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   }
   async function notifyWorldbookEntriesLoaded(store) {
     const lores = loadedWorldbookLores(store);
+    const originalEntries = JSON.stringify(store?.entries ?? []);
+    const original = Object.fromEntries(Object.entries(lores).map(([name, group]) => [name, [...group]]));
     const shown = /* @__PURE__ */ new Set();
-    for (const group of Object.values(lores)) {
+    for (const group of Object.values(original)) {
       for (const entry of group) shown.add(worldbookEntryKey(entry.world, entry.uid));
     }
     await eventSource.emit("worldinfo_entries_loaded", lores);
+    if (JSON.stringify(store?.entries ?? []) !== originalEntries) throw new Error("tavern_unsupported: worldbook entry mutation");
     const kept = /* @__PURE__ */ new Set();
-    for (const group of Object.values(lores)) {
-      for (const entry of group) kept.add(worldbookEntryKey(entry.world, entry.uid));
+    for (const [name, before] of Object.entries(original)) {
+      const after = lores[name];
+      if (!Array.isArray(after)) throw new Error("tavern_unsupported: worldbook entry mutation");
+      let index = 0;
+      for (const entry of after) {
+        while (index < before.length && before[index] !== entry) index++;
+        if (index === before.length) throw new Error("tavern_unsupported: worldbook entry mutation");
+        index++;
+        kept.add(worldbookEntryKey(entry.world, entry.uid));
+      }
     }
     return (store?.entries ?? []).filter((entry) => {
       const key = worldbookEntryKey(entry.world, entry.uid);
@@ -29722,6 +30438,18 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     _3 = lodash2;
     let metadata = _3.cloneDeep(bootstrap.worldbooks);
     let pendingSettings = 0, pendingGlobals = 0;
+    const pendingUpdates = /* @__PURE__ */ new Map();
+    const snapshotBindingVersions = {};
+    function trackBindingChanges(incoming, localScope) {
+      const scopes = /* @__PURE__ */ new Set([...Object.keys(metadata.bindings ?? {}), ...Object.keys(incoming.bindings ?? {})]);
+      for (const scope of scopes) {
+        if (scope === localScope) continue;
+        const previous = metadata.bindings?.[scope], next = incoming.bindings?.[scope];
+        if (previous?.owner !== next?.owner || previous?.revision !== next?.revision) {
+          snapshotBindingVersions[scope] = (snapshotBindingVersions[scope] ?? 0) + 1;
+        }
+      }
+    }
     function acceptMetadata(incoming, settingsAck = false, globalAck = false) {
       if (pendingSettings) incoming.settings = {
         ...incoming.settings,
@@ -29745,6 +30473,8 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     }
     async function command(value) {
       const response = await send("worldbook", { epoch: bootstrap.epoch, command: value });
+      const localScope = value.type === "bind" ? value.scope : value.type === "settings" && value.global_revision != null ? "global" : void 0;
+      trackBindingChanges(response.metadata, localScope);
       acceptMetadata(response.metadata, false, value.type === "bind" && value.scope === "global");
       return response.result;
     }
@@ -29769,46 +30499,125 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     }
     const read = (name) => ordered(() => command({ type: "get", name }));
     const entries = (book) => _3.cloneDeep(_3.sortBy(Object.values(book.data.entries), "displayIndex").map(toWorldbookEntry));
-    function convert(values) {
+    function convert(values, previousEntries = {}) {
       if (!Array.isArray(values)) throw new TypeError("tavern_worldbook_must_be_array");
-      const result = Object.fromEntries(handleWorldbookEntriesCollision(values).map(fromWorldbookEntry).map((entry) => [entry.uid, entry]));
+      const result = Object.fromEntries(handleWorldbookEntriesCollision(values).map((value, index) => {
+        const entry = fromWorldbookEntry(value, index);
+        const previous = Object.hasOwn(previousEntries, entry.uid) ? previousEntries[entry.uid] : void 0;
+        if (!previous) return [entry.uid, entry];
+        const merged = { ...previous, ...entry };
+        const before = toWorldbookEntry(previous);
+        for (const [publicPath, rawFields] of [
+          ["strategy.type", ["constant", "selective", "vectorized"]],
+          ["strategy.keys", ["key"]],
+          ["strategy.keys_secondary", ["selectiveLogic", "keysecondary"]],
+          ["strategy.scan_depth", ["scanDepth"]],
+          ["position.type", ["position"]],
+          ["position.role", ["role"]],
+          ["position.depth", ["depth"]],
+          ["position.order", ["order"]],
+          ["probability", ["useProbability", "probability"]],
+          ["recursion.delay_until", ["delayUntilRecursion"]],
+          ["effect.sticky", ["sticky"]],
+          ["effect.cooldown", ["cooldown"]],
+          ["effect.delay", ["delay"]]
+        ]) {
+          if (!_3.isEqual(_3.get(value, publicPath), _3.get(before, publicPath))) continue;
+          for (const field of rawFields) if (Object.hasOwn(previous, field)) merged[field] = previous[field];
+        }
+        return [entry.uid, merged];
+      }));
       JSON.stringify(result, (_key, value) => {
         if (typeof value === "number" && !Number.isFinite(value)) throw new Error("tavern_invalid_worldbook_number");
         return value;
       });
       return result;
     }
-    async function save(name, values, previous, render) {
-      const data = { ...previous?.data, entries: convert(values) };
-      const result = await ordered(() => command({ type: "save", name, expected: previous?.revision ?? null, data }));
+    async function persist(name, values, previous, validate = () => {
+    }) {
+      const data = { ...previous?.data, entries: convert(values, previous?.data?.entries) };
+      return ordered(() => {
+        validate();
+        return command({ type: "save", name, expected: previous?.revision ?? null, data });
+      });
+    }
+    async function publish(name, result, render) {
       await eventSource.emit("worldinfo_updated", name, _3.cloneDeep(result.book.data));
       refresh(name, render);
+    }
+    async function save(name, values, previous, render, validate = () => {
+    }) {
+      const result = await persist(name, values, previous, validate);
+      await publish(name, result, render);
       return result;
     }
-    async function replace(name, values, option) {
+    async function replace(name, values, option, validate = () => {
+    }) {
       const render = options(option), captured = _3.cloneDeep(values);
-      await save(name, captured, await read(name), render);
+      const previous = await read(name);
+      validate();
+      await save(name, captured, previous, render, validate);
     }
-    async function createOrReplace(name, values = [], option) {
-      const render = options(option), data = convert(_3.cloneDeep(values));
+    async function createOrReplace(name, values = [], option, validate = () => {
+    }) {
+      const render = options(option), captured = _3.cloneDeep(values);
       const result = await ordered(async () => {
         const previous = metadata.names.includes(name) ? await command({ type: "get", name }) : null;
-        return command({ type: "save", name, expected: previous?.revision ?? null, data: { ...previous?.data, entries: data } });
+        validate();
+        return command({
+          type: "save",
+          name,
+          expected: previous?.revision ?? null,
+          data: { ...previous?.data, entries: convert(captured, previous?.data?.entries) }
+        });
       });
       await eventSource.emit("worldinfo_updated", name, _3.cloneDeep(result.book.data));
       refresh(name, render);
       return result.created;
     }
-    async function update(name, updater, option) {
+    async function update(name, updater, option, validate = () => {
+    }) {
       const render = options(option);
-      const previous = await read(name);
-      const values = await updater(entries(previous));
-      await save(name, values, previous, render);
-      return entries(await read(name));
+      const preceding = pendingUpdates.get(name);
+      let release;
+      const completed = new Promise((resolve) => {
+        release = resolve;
+      });
+      pendingUpdates.set(name, completed);
+      let unlocked = false;
+      const unlock = () => {
+        if (unlocked) return;
+        unlocked = true;
+        if (pendingUpdates.get(name) === completed) pendingUpdates.delete(name);
+        release();
+      };
+      let saved;
+      try {
+        if (preceding) await preceding;
+        const previous = await read(name);
+        validate();
+        const pendingValues = updater(entries(previous));
+        if (pendingValues && typeof pendingValues.then === "function") unlock();
+        const values = await pendingValues;
+        validate();
+        saved = await persist(name, values, previous, validate);
+      } finally {
+        unlock();
+      }
+      await publish(name, saved, render);
+      return entries(saved.book);
     }
     async function rebind(scope, data) {
       const captured = _3.cloneDeep(data);
-      await ordered(() => command({ type: "bind", scope, revision: binding(scope).revision, data: captured }));
+      const owner = binding(scope).owner;
+      const snapshotVersion = snapshotBindingVersions[scope] ?? 0;
+      await ordered(() => {
+        const selected = binding(scope);
+        if (selected.owner !== owner || (snapshotBindingVersions[scope] ?? 0) !== snapshotVersion) {
+          throw new Error("tavern_conflict: worldbook binding changed");
+        }
+        return command({ type: "bind", scope, revision: selected.revision, data: captured });
+      });
       refresh(null, "immediate");
     }
     function getLorebookSettings() {
@@ -29819,7 +30628,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       queue2.ensureReady();
       if (!_3.isPlainObject(patch)) throw new TypeError("tavern_invalid_worldbook_settings");
       const original = getLorebookSettings();
-      for (const key of Object.keys(patch)) if (!(key in original)) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
+      for (const key of Object.keys(patch)) if (!Object.hasOwn(original, key)) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
       const { selected_global_lorebooks: names, ...data } = _3.cloneDeep({ ...original, ...patch });
       for (const [key, max] of Object.entries({ scan_depth: 1e3, context_percentage: 100, budget_cap: 4294967295, min_activations: 0, max_depth: 0, max_recursion_steps: 1e4 })) {
         if (!Number.isInteger(data[key]) || data[key] < 0 || data[key] > max) throw new Error(`tavern_unsupported: worldbook setting ${key}`);
@@ -29830,8 +30639,23 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       if (["include_names", "use_group_scoring", "overflow_alert"].some((key) => data[key])) throw new Error("tavern_unsupported: worldbook activation setting");
       if (!["evenly", "character_first", "global_first"].includes(data.insertion_strategy)) throw new Error("tavern_invalid_worldbook_strategy");
       if (!Array.isArray(names) || names.some((name) => typeof name !== "string" || !metadata.names.includes(name))) throw new Error("tavern_worldbook_not_found");
+      if (new Set(names).size !== names.length) throw new Error("tavern_invalid_worldbook_binding: duplicate global worldbook");
       if (_3.isEqual({ ...data, selected_global_lorebooks: names }, original)) return;
       const setGlobals = Object.hasOwn(patch, "selected_global_lorebooks");
+      const settingsCommand = (revision, globalRevision) => ({
+        type: "settings",
+        revision,
+        data,
+        global_revision: globalRevision,
+        global_names: setGlobals ? names : null
+      });
+      const anticipated = settingsCommand(
+        metadata.settings.revision.padEnd(36, "0"),
+        setGlobals ? binding("global").revision.padEnd(36, "0") : null
+      );
+      if (new TextEncoder().encode(JSON.stringify(anticipated)).length > 10 * 1024 * 1024) {
+        throw new Error("prompt_expansion_limit");
+      }
       metadata.settings.data = _3.cloneDeep(data);
       pendingSettings++;
       if (setGlobals) {
@@ -29839,15 +30663,13 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         pendingGlobals++;
       }
       queue2.enqueue(async () => {
-        const response = await send("worldbook", { epoch: bootstrap.epoch, command: {
-          type: "settings",
-          revision: metadata.settings.revision,
-          data,
-          global_revision: setGlobals ? binding("global").revision : null,
-          global_names: setGlobals ? names : null
-        } });
+        const response = await send("worldbook", {
+          epoch: bootstrap.epoch,
+          command: settingsCommand(metadata.settings.revision, setGlobals ? binding("global").revision : null)
+        });
         pendingSettings--;
         if (setGlobals) pendingGlobals--;
+        trackBindingChanges(response.metadata, setGlobals ? "global" : void 0);
         acceptMetadata(response.metadata, true, setGlobals);
         refresh(null, "immediate");
       });
@@ -29858,9 +30680,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       return _3.cloneDeep(metadata.bindings.character?.data ?? { primary: null, additional: [] });
     }
     async function getLorebookEntries(name, { filter = "none" } = {}) {
+      const captured = _3.cloneDeep(filter);
       const book = await read(name);
       let values = Object.values(book.data.entries).map(toLorebookEntry);
-      if (filter !== "none") values = values.filter((entry) => Object.entries(filter).every(([field, expected]) => {
+      if (captured !== "none") values = values.filter((entry) => Object.entries(captured).every(([field, expected]) => {
         const value = entry[field];
         if (Array.isArray(value)) return expected.every((item) => value.includes(item));
         if (typeof value === "string") return value.includes(expected);
@@ -29872,8 +30695,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       loadWorldInfo: async (name) => {
         queue2.ensureReady();
         if (!name) return void 0;
-        if (!metadata.names.includes(name)) return null;
-        return _3.cloneDeep((await read(name)).data);
+        return ordered(async () => {
+          if (!metadata.names.includes(name)) return null;
+          return _3.cloneDeep((await command({ type: "get", name })).data);
+        });
       },
       api: {
         getLorebookSettings,
@@ -29928,33 +30753,39 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
         createOrReplaceWorldbook: createOrReplace,
         replaceWorldbook: replace,
         updateWorldbookWith: update,
-        deleteWorldbook: async (name) => {
+        deleteWorldbook: async (name, validate = () => {
+        }) => {
           const result = await ordered(async () => {
             const previous = metadata.names.includes(name) ? await command({ type: "get", name }) : null;
+            validate();
             return command({ type: "delete", name, expected: previous?.revision ?? null });
           });
           refresh(name, "immediate");
           return result.deleted;
         },
-        createWorldbookEntries: async (name, values, option) => {
+        createWorldbookEntries: async (name, values, option, validate = () => {
+        }) => {
+          const captured = _3.cloneDeep(values);
           let start = 0;
           const worldbook = await update(name, (old) => {
             start = old.length;
-            return [...old, ...values];
-          }, option);
+            return [...old, ...captured];
+          }, option, validate);
           return { worldbook, new_entries: worldbook.slice(start) };
         },
-        deleteWorldbookEntries: async (name, predicate, option) => {
+        deleteWorldbookEntries: async (name, predicate, option, validate = () => {
+        }) => {
           let deleted_entries = [];
           const worldbook = await update(name, (old) => {
             deleted_entries = _3.remove(old, predicate);
             return old;
-          }, option);
+          }, option, validate);
           return { worldbook, deleted_entries };
         }
       },
       replaceSnapshot: (incoming) => {
         queue2.ensureReady();
+        trackBindingChanges(incoming);
         acceptMetadata(_3.cloneDeep(incoming));
       }
     };
@@ -29963,6 +30794,11 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   // slash.ts
   function createSlash(send, flush, epoch, refresh, report2, prepareHistory2) {
     const active = /* @__PURE__ */ new Map();
+    let disconnectedError;
+    const disconnectWaiters = /* @__PURE__ */ new Set();
+    const ensureConnected = () => {
+      if (disconnectedError) throw disconnectedError;
+    };
     const tasks = /* @__PURE__ */ new Set();
     const endTask = (trigger_id, pending) => {
       closeHistoryGate(pending.gate);
@@ -29979,7 +30815,9 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       if (!match) throw new Error("tavern_unsupported: slash command");
       const execute = async () => {
         await new Promise((resolve) => setTimeout(resolve, 1));
+        ensureConnected();
         await flush();
+        ensureConnected();
         await eventSource.emit("generation_started", "normal", {
           automatic_trigger: void 0,
           force_name2: void 0,
@@ -29990,9 +30828,13 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           signal: void 0,
           quietImage: void 0
         }, false);
+        ensureConnected();
         await flush();
+        ensureConnected();
         await eventSource.emit("GENERATION_AFTER_COMMANDS", "normal", {}, false);
+        ensureConnected();
         await flush();
+        ensureConnected();
         const trigger_id = crypto.randomUUID();
         const pending = { resolve: (_receipt) => {
         }, settled: false, disconnected: false, gate: void 0, failure: void 0 };
@@ -30007,6 +30849,7 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           return "";
         };
         let ended = false;
+        let skipRefresh = false;
         try {
           tasks.add(trigger_id);
           pending.gate = openHistoryGate();
@@ -30043,16 +30886,27 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           }
           if (!prepared) throw preparationError;
           const receipt = await terminal;
+          if (receipt.code && !receipt.assistant_message_id) {
+            skipRefresh = true;
+            return settle(receipt);
+          }
           if (!pending.disconnected) await refresh(receipt.assistant_message_id);
           return settle(receipt);
         } finally {
           active.delete(trigger_id);
           tasks.delete(trigger_id);
-          if (accepted && !ended && !pending.disconnected) await refresh();
+          if (accepted && !ended && !pending.disconnected && !skipRefresh) await refresh();
         }
       };
-      if (["true", "on", "yes", "1"].includes(match[1]?.toLowerCase())) return execute();
-      void execute().catch(report2);
+      let rejectOnDisconnect;
+      const disconnected = new Promise((_4, reject) => {
+        rejectOnDisconnect = reject;
+        if (disconnectedError) reject(disconnectedError);
+        else disconnectWaiters.add(reject);
+      });
+      const running = Promise.race([execute(), disconnected]).finally(() => disconnectWaiters.delete(rejectOnDisconnect));
+      if (["true", "on", "yes", "1"].includes(match[1]?.toLowerCase())) return running;
+      void running.catch(report2);
       return "";
     };
     return {
@@ -30078,11 +30932,28 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           } catch (error51) {
             if (pending.settled) return;
             pending.failure = error51;
-            await send("cancelTrigger", { generation_id: event.generation_id }).catch(report2);
+            const releaseFailedCancellation = () => {
+              if (pending.settled) return;
+              pending.settled = true;
+              endTask(event.trigger_id, pending);
+              pending.resolve({ code: "generation_cancelled" });
+            };
+            try {
+              const receipt = await send("cancelTrigger", { generation_id: event.generation_id });
+              if (receipt?.cancelled === false) releaseFailedCancellation();
+            } catch (cancelError) {
+              releaseFailedCancellation();
+              report2(cancelError);
+            }
           }
         })();
       },
       disconnect(error51) {
+        if (!disconnectedError) {
+          disconnectedError = new Error("tavern_disconnected");
+          for (const reject of disconnectWaiters) reject(disconnectedError);
+          disconnectWaiters.clear();
+        }
         for (const [trigger_id, pending] of active) {
           pending.settled = true;
           pending.disconnected = true;
@@ -30096,7 +30967,9 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
 
   // st_host.ts
   function isPlainObject2(value) {
-    return !!value && typeof value === "object" && !Array.isArray(value);
+    if (!value || typeof value !== "object") return false;
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === null || Object.getPrototypeOf(prototype) === null;
   }
   function adopt(target, source) {
     if (Array.isArray(target) && Array.isArray(source)) {
@@ -30110,7 +30983,14 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     if (isPlainObject2(target) && isPlainObject2(source)) {
       for (const key of Object.keys(target)) if (!Object.hasOwn(source, key)) delete target[key];
       for (const [key, value] of Object.entries(source)) {
-        target[key] = Object.hasOwn(target, key) ? adopt(target[key], value) : adopt(void 0, value);
+        const adopted = Object.hasOwn(target, key) ? adopt(target[key], value) : adopt(void 0, value);
+        if (key === "__proto__") Object.defineProperty(target, key, {
+          value: adopted,
+          enumerable: true,
+          configurable: true,
+          writable: true
+        });
+        else target[key] = adopted;
       }
       return target;
     }
@@ -30128,6 +31008,10 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       timer = void 0;
       if (!dirty) return;
       const settings_json = JSON.stringify(settings);
+      if (new TextEncoder().encode(settings_json).length > 10 * 1024 * 1024) {
+        throw new Error("prompt_expansion_limit");
+      }
+      adopt(settings, JSON.parse(settings_json));
       dirty = false;
       variables.enqueue(async () => {
         const saved = await send("replaceHostSettings", {
@@ -30189,7 +31073,13 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
     const reject = () => {
       throw new Error("tavern_unsupported: direct chat structure or message edits");
     };
-    const readOnly = (value) => new Proxy(value, { set: reject, deleteProperty: reject, defineProperty: reject });
+    const readOnly = (value) => new Proxy(value, {
+      set: reject,
+      deleteProperty: reject,
+      defineProperty: reject,
+      setPrototypeOf: reject,
+      preventExtensions: reject
+    });
     function current(id) {
       variables.ensureReady();
       const message = bootstrap.messages.find((value) => value.id === id);
@@ -30200,14 +31090,15 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       if (rows.has(id)) return rows.get(id);
       const ids = () => current(id).swipe_ids;
       const data = () => {
-        const values = ids().map((variant) => variables.mutableMessageVariables(variant));
+        const variants = [...ids()];
+        const values = variants.map((variant) => variables.mutableMessageVariables(variant));
         if (values.every((value2) => value2 === void 0)) return void 0;
         const array2 = new Array(values.length);
         for (let index = 0; index < values.length; index++) {
           Object.defineProperty(array2, index, {
             enumerable: true,
-            get: () => variables.mutableMessageVariables(ids()[index]),
-            set: (value2) => variables.replaceMutableMessageVariables(ids()[index], value2)
+            get: () => variables.mutableMessageVariables(variants[index]),
+            set: (value2) => variables.replaceMutableMessageVariables(variants[index], value2)
           });
         }
         Object.seal(array2);
@@ -30246,11 +31137,17 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
           return data();
         },
         set variables(values) {
-          if (!Array.isArray(values) || values.length !== ids().length || Array.from(values).some((value2) => !lodash2.isPlainObject(value2))) {
+          const variants = ids();
+          if (!Array.isArray(values) || values.length !== variants.length || Array.from(values).some((value2) => !lodash2.isPlainObject(value2))) {
             throw new Error("tavern_unsupported: variables must contain one object per swipe");
           }
-          const captured = lodash2.cloneDeep(values);
-          ids().forEach((variant, index) => variables.replaceMutableMessageVariables(variant, captured[index]));
+          const captured = Array.from(values, (value2) => {
+            const projection = JSON.parse(JSON.stringify(value2));
+            if (!lodash2.isPlainObject(projection)) throw new TypeError("tavern_variables_must_be_object");
+            return projection;
+          });
+          variants.forEach((variant) => variables.mutableMessageVariables(variant));
+          variants.forEach((variant, index) => variables.replaceMutableMessageVariables(variant, captured[index]));
         }
       };
       const projected = new Proxy(value, {
@@ -30292,12 +31189,19 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
       for (const write of writes) {
         if (!active.has(write.id)) throw new Error("tavern_conflict: swipe left the transcript");
       }
+      const changesForCore = (forSize = false) => writes.map((write) => ({
+        active_id: active.get(write.id),
+        write: write[forSize ? "sizeCommand" : "command"]()
+      }));
+      if (new TextEncoder().encode(JSON.stringify(changesForCore(true))).length > 10 * 1024 * 1024) {
+        throw new Error("prompt_expansion_limit");
+      }
       writes.forEach((write) => write.apply());
       variables.enqueue(async () => {
         const saved = await send("saveChat", {
           epoch: bootstrap.epoch,
           expected_transcript: messagesApi.transcript(),
-          changes: writes.map((write) => ({ active_id: active.get(write.id), write: write.command() }))
+          changes: changesForCore()
         });
         writes.forEach((write) => write.accept(saved[write.id]));
       });
@@ -30336,7 +31240,19 @@ ${content.match(/^\s*```[^\n]*\n(.*)\n```\s*$/is)?.[1] ?? content}
   }
   function bindScripts(frame, scriptId) {
     if (scriptId) bindScriptIdentity(frame, scriptId);
-    return Object.fromEntries(Object.entries(script_exports).filter(([, value]) => typeof value === "function").map(([name, value]) => [name.startsWith("_") ? name.slice(1) : name, name.startsWith("_") ? value.bind(frame) : value]));
+    return Object.fromEntries(Object.entries(script_exports).filter(([, value]) => typeof value === "function").map(([name, value]) => {
+      const publicName = name.startsWith("_") ? name.slice(1) : name;
+      if (scriptId && (publicName === "replaceScriptTrees" || publicName === "updateScriptTreesWith")) {
+        const validate = () => {
+          if (!isBoundScriptCurrent(frame)) throw new Error("tavern_conflict: script is no longer active");
+        };
+        return [publicName, (...args) => {
+          validate();
+          return publicName === "updateScriptTreesWith" ? updateScriptTreesWith(args[0], args[1], validate) : replaceScriptTrees(args[0], args[1]);
+        }];
+      }
+      return [publicName, name.startsWith("_") ? value.bind(frame) : value];
+    }));
   }
   return __toCommonJS(runtime_exports);
 })();

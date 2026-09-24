@@ -10,6 +10,17 @@ fn get_str(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> Strin
         .to_string()
 }
 
+/// A flat V1 card may itself contain a `data` field; only `spec` selects an envelope.
+pub(crate) fn card_fields(raw: &serde_json::Value) -> &serde_json::Value {
+    if raw.get("spec").is_some() {
+        raw.get("data")
+            .filter(|value| value.is_object())
+            .unwrap_or(raw)
+    } else {
+        raw
+    }
+}
+
 fn parse_turn_prefix<'a>(line: &'a str, char_name: &str) -> Option<(ExampleRole, &'a str)> {
     let trimmed = line.trim_start();
     let lower = trimmed.to_ascii_lowercase();

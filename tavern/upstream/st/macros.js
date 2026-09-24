@@ -25,7 +25,19 @@ function seededRoll(seed) {
 // trimming only the comma form. Escaped commas stay part of the value.
 function macroValues(body) {
   if (body.includes('::')) return body.split('::');
-  return body.replace(/\\,/g, '\u0000').split(',').map(value => value.trim().replace(/\u0000/g, ','));
+  const values = [];
+  let value = '';
+  for (let index = 0; index < body.length; index++) {
+    if (body[index] === '\\' && body[index + 1] === ',') {
+      value += ',';
+      index++;
+    } else if (body[index] === ',') {
+      values.push(value.trim());
+      value = '';
+    } else value += body[index];
+  }
+  values.push(value.trim());
+  return values;
 }
 
 function randomChoice(body, roll) {
@@ -62,7 +74,7 @@ function pickChoice(body, seedString) {
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const FORMAT_TOKENS = /(YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|m|ss|s|A|a)/g;
+const FORMAT_TOKENS = /(\[[^\]]*\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|hh|h|mm|m|ss|s|A|a)/g;
 
 function pad(value, width = 2) { return String(value).padStart(width, '0'); }
 function named(list, index) { return list[((index % list.length) + list.length) % list.length]; }
@@ -72,6 +84,7 @@ function momentFormat(at, format, useUtc = false) {
   const month = useUtc ? at.getUTCMonth() : at.getMonth();
   const day = useUtc ? at.getUTCDate() : at.getDate();
   return format.replace(FORMAT_TOKENS, token => {
+    if (token.startsWith('[')) return token.slice(1, -1);
     const hours = useUtc ? at.getUTCHours() : at.getHours();
     switch (token) {
       case 'YYYY': return String(year);
@@ -183,7 +196,10 @@ export function evaluateClassicMacros(content, environment, variables, postProce
   // them; an unknown key renders empty, exactly like a missing outlet there.
   if (environment.macro_outlets && typeof environment.macro_outlets === 'object') {
     const outlets = environment.macro_outlets;
-    passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_, key) => outlets[key.trim()] ?? '' });
+    passes.push({ regex: /{{outlet::(.+?)}}/gi, replace: (_, key) => {
+      const name = key.trim();
+      return Object.hasOwn(outlets, name) ? outlets[name] : '';
+    } });
   }
   // Card runtime fields. ST reads these from its character card state; Kevera
   // forwards the same values in the snapshot, and a missing field stays
@@ -233,7 +249,11 @@ export function evaluateClassicMacros(content, environment, variables, postProce
       {
         regex: /{{time_UTC([-+]\d+)}}/gi,
         // ST prints the wall clock at that offset, not the device's.
-        replace: (_, offset) => momentFormat(new Date(clock.getTime() + Number(offset) * 3600000), 'HH:mm', true),
+        replace: (_, offset) => {
+          const shifted = new Date(clock.getTime() + Number(offset) * 3600000);
+          if (Number.isNaN(shifted.getTime())) throw new Error('tavern_invalid_time_offset');
+          return momentFormat(shifted, 'HH:mm', true);
+        },
       },
     );
   }

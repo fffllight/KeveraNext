@@ -7796,6 +7796,7 @@ fn wire__crate__api__core__KeveraCore_stop_tavern_generation_impl(
             >>::sse_decode(&mut deserializer);
             let api_conversation_id = <String>::sse_decode(&mut deserializer);
             let api_generation_id = <String>::sse_decode(&mut deserializer);
+            let api_run_id = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::error::CoreError>((move || {
@@ -7817,6 +7818,7 @@ fn wire__crate__api__core__KeveraCore_stop_tavern_generation_impl(
                         &*api_that_guard,
                         api_conversation_id,
                         api_generation_id,
+                        api_run_id,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())

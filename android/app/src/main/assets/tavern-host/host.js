@@ -1,12 +1,14 @@
 (async () => {
 
 const requests = new Map();
+let disconnected = false;
 let variables;
 let generations;
 let slash;
 let closing = false;
 let refreshFromCore;
 let updateDisplay;
+let pendingLocaleRefresh = false;
 let control = Promise.resolve();
 const status = document.querySelector('#status');
 let lastError;
@@ -18,6 +20,7 @@ function fail(error) {
 }
 
 function send(method, args = {}) {
+  if (disconnected) return Promise.reject(new Error('tavern_disconnected'));
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const timeout = method === 'trigger' ? undefined : setTimeout(() => {
@@ -25,7 +28,13 @@ function send(method, args = {}) {
       reject(new Error('tavern_request_timeout'));
     }, 15000);
     requests.set(id, { resolve, reject, timeout });
-    window.postMessage({ channel: 'kevera-request', payload: { id, method, args } }, '*');
+    try {
+      window.postMessage({ channel: 'kevera-request', payload: { id, method, args } }, '*');
+    } catch (error) {
+      clearTimeout(timeout);
+      requests.delete(id);
+      reject(error);
+    }
   });
 }
 
@@ -38,6 +47,7 @@ function send(method, args = {}) {
 const unloading = new Map(); // frame -> promise of its Gecko teardown
 const reclaims = new Set(); // in-flight teardowns, observed by every barrier
 const reclaimingByIndex = new Map(); // message index -> promise of its teardown
+let unloadFailure;
 
 function beginUnload(frames) {
   const pending = [];
@@ -96,15 +106,25 @@ async function unloadFrames(frames) {
 /// [beginUnload] before the caller detached them. The wait is observed by every
 /// write barrier instead of blocking the scroll path.
 function trackReclaim(index, frames, pending) {
-  if (!pending.length) return;
-  const tracked = settleUnload(frames, pending).catch(fail);
-  reclaims.add(tracked);
+  const tracked = trackUnload(frames, pending);
+  if (!tracked) return;
   const release = () => {
-    reclaims.delete(tracked);
     if (reclaimingByIndex.get(index) === tracked) reclaimingByIndex.delete(index);
   };
   tracked.then(release, release);
   reclaimingByIndex.set(index, tracked);
+}
+
+function trackUnload(frames, pending) {
+  if (!pending.length) return;
+  const tracked = settleUnload(frames, pending).catch(error => {
+    unloadFailure ??= error;
+    fail(error);
+  });
+  reclaims.add(tracked);
+  const release = () => reclaims.delete(tracked);
+  tracked.then(release, release);
+  return tracked;
 }
 
 /// Whether the iframes just reclaimed for [index] have finished unloading. A
@@ -113,17 +133,20 @@ function trackReclaim(index, frames, pending) {
 async function awaitReclaim(index) {
   const reclaim = reclaimingByIndex.get(index);
   if (reclaim) await reclaim;
+  if (unloadFailure) throw unloadFailure;
 }
 
 /// Resolves once no iframe teardown is outstanding, so a flush, checkpoint or
 /// close sees the writes those pagehide callbacks enqueue.
 async function awaitReclaims() {
   while (reclaims.size) await Promise.all([...reclaims]);
+  if (unloadFailure) throw unloadFailure;
 }
 
 window.addEventListener('message', async event => {
   if (event.source !== window) return;
   if (event.data?.channel === 'kevera-disconnected') {
+    disconnected = true;
     const error = new Error('tavern_disconnected');
     for (const request of requests.values()) {
       clearTimeout(request.timeout);
@@ -136,7 +159,11 @@ window.addEventListener('message', async event => {
   }
   if (event.data?.channel !== 'kevera-response') return;
   const payload = event.data.payload;
-  if (payload.display) { updateDisplay?.(payload.display); return; }
+  if (payload.display) {
+    if (updateDisplay) updateDisplay(payload.display);
+    else if (payload.display.locale_changed) pendingLocaleRefresh = true;
+    return;
+  }
   if (payload.event) { generations?.onEvent(payload.event); slash?.onEvent(payload.event); return; }
   if (payload.stopBound) { generations?.stopBound(); return; }
   if (payload.flush) {
@@ -188,11 +215,16 @@ try {
   };
   const userInteracted = () => { following = false; userScrolling = true; };
   function applyPresentation(doc) {
+    doc.documentElement.lang = bootstrap.locale;
     for (const [name, value] of Object.entries(bootstrap.presentation ?? {})) {
       doc.documentElement.style.setProperty(name, value);
     }
   }
   updateDisplay = display => {
+    if (display.locale_changed) {
+      const operation = control.then(() => refreshFromCore());
+      control = operation.catch(fail);
+    }
     if (display.presentation) {
       bootstrap.presentation = display.presentation;
       applyPresentation(document);
@@ -220,6 +252,10 @@ try {
     }
   };
   updateDisplay(bootstrap);
+  if (pendingLocaleRefresh) {
+    pendingLocaleRefresh = false;
+    updateDisplay({ locale_changed: true });
+  }
   window.toastr.options = {
     positionClass: 'toast-top-center', closeButton: false, progressBar: false,
     showDuration: 250, hideDuration: 250, timeOut: 4000, extendedTimeOut: 10000,
@@ -275,7 +311,8 @@ try {
   const api = { ...stHost.api, ...slash.api, ...variables.api, ...generations.api, ...macroRuntime.api, ...regexRuntime.api, ...worldbooks.api, builtin_prompt_default_order: KeveraRuntime.builtin_prompt_default_order, getChatMessages: messagesApi.getChatMessages, setChatMessages: messagesApi.setChatMessages, createChatMessages: messagesApi.createChatMessages };
   const scriptFrames = new Map();
   let scripts;
-  const refreshScripts = () => { queueMicrotask(() => { try { renderScripts(); } catch (error) { fail(error); } }); };
+  let scriptTeardown = Promise.resolve();
+  const refreshScripts = () => { queueMicrotask(() => { void renderScripts().catch(fail); }); };
   scripts = KeveraRuntime.initializeScripts(bootstrap.scripts, variables, send, refreshScripts, window._);
   variables.attachScripts(scripts);
   KeveraRuntime.bindGlobalMessages(() => bootstrap.messages.map((_message, index) =>
@@ -291,15 +328,43 @@ try {
   window.bindTavernFrame = frame => {
     applyPresentation(frame.document);
     const scriptId = frame.frameElement?.dataset.scriptId;
-    const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1])),
+    const messageFrame = scriptId ? null : frame.frameElement;
+    const messageIndex = scriptId ? null : Number(frame.name.split('--')[1]);
+    const messageId = scriptId ? null : bootstrap.messages[messageIndex]?.id;
+    const assertMessageCurrent = () => {
+      // Pagehide may enqueue final writes after removal; the unload barrier
+      // keeps that frame current only until its teardown settles.
+      if (!scriptId && (!messageId || bootstrap.messages[messageIndex]?.id !== messageId ||
+          (messageFrame?.isConnected === false && !unloading.has(messageFrame)))) {
+        throw new Error('tavern_conflict: message iframe is no longer current');
+      }
+    };
+    const assertFrameCurrent = () => {
+      if (scriptId) {
+        if (!KeveraRuntime.isBoundScriptCurrent(frame)) throw new Error('tavern_conflict: script is no longer active');
+      } else assertMessageCurrent();
+    };
+    const frameApi = { ...api, ...variables.bindFrame(scriptId, Number(frame.name.split('--')[1]), () => {
+      if (scriptId) return KeveraRuntime.isBoundScriptCurrent(frame);
+      assertMessageCurrent(); return true;
+    }),
+      updateWorldbookWith: (name, updater, option) => worldbooks.api.updateWorldbookWith(name, updater, option, assertFrameCurrent),
+      replaceWorldbook: (name, values, option) => worldbooks.api.replaceWorldbook(name, values, option, assertFrameCurrent),
+      createOrReplaceWorldbook: (name, values, option) => worldbooks.api.createOrReplaceWorldbook(name, values, option, assertFrameCurrent),
+      deleteWorldbook: name => worldbooks.api.deleteWorldbook(name, assertFrameCurrent),
+      createWorldbookEntries: (name, values, option) => worldbooks.api.createWorldbookEntries(name, values, option, assertFrameCurrent),
+      deleteWorldbookEntries: (name, predicate, option) => worldbooks.api.deleteWorldbookEntries(name, predicate, option, assertFrameCurrent),
+      updateTavernRegexesWith: (updater, option) => regexRuntime.api.updateTavernRegexesWith(updater, option, assertFrameCurrent),
       ...KeveraRuntime.bind(frame), ...KeveraRuntime.bindScripts(frame, scriptId), ...KeveraRuntime.bindMacroLike(frame) };
     if (scriptId) {
       // Upstream scripts use the parent's jQuery realm; message iframes use their own.
       frame.$ = frame.jQuery = window.$;
       frameApi.getScriptId = () => scriptId;
     }
-    for (const [name, fn] of Object.entries(frameApi)) frame[name] = fn;
-    frame.TavernHelper = wrapApi(frameApi);
+    const boundApi = Object.fromEntries(Object.entries(frameApi).map(([name, value]) =>
+      [name, typeof value === 'function' ? (...args) => { assertFrameCurrent(); return value(...args); } : value]));
+    for (const [name, fn] of Object.entries(boundApi)) frame[name] = fn;
+    frame.TavernHelper = wrapApi(boundApi);
     frame.addEventListener('error', event => fail(event.error ?? new Error(event.message)));
     frame.addEventListener('unhandledrejection', event => fail(event.reason));
     frame.SillyTavern = stHost.context;
@@ -314,7 +379,8 @@ try {
     frame.__VUE_PROD_HYDRATION_MISMATCH_DETAILS__ = false;
     frame.getCurrentMessageId = () => {
       if (scriptId) throw new Error('tavern_unsupported: script iframe has no message floor');
-      return Number(frame.name.split('--')[1]);
+      assertMessageCurrent();
+      return messageIndex;
     };
     frame.getIframeName = () => frame.name;
     frame.getLastMessageId = () => bootstrap.messages.length - 1;
@@ -324,7 +390,8 @@ try {
     // instead of the host guessing or disabling the window for every message.
     frame.keepMessageAlive = () => {
       if (scriptId) throw new Error('tavern_unsupported: script iframe has no message floor');
-      const panel = panels.get(Number(frame.name.split('--')[1]));
+      assertMessageCurrent();
+      const panel = panels.get(messageIndex);
       if (panel) panel.dataset.keKeepAlive = '';
     };
     frame.errorCatched = fn => (...args) => {
@@ -335,7 +402,7 @@ try {
       } catch (error) { fail(error); throw error; }
     };
   };
-  function renderScripts() {
+  async function renderScripts() {
     if (closing) return;
     const active = scripts.enabledScripts();
     const identities = new Set();
@@ -343,13 +410,26 @@ try {
       if (identities.has(script.id)) throw new Error('tavern_duplicate_script_identity');
       identities.add(script.id);
     }
+    const removed = [];
     for (const [id, runtime] of scriptFrames) {
       const next = active.find(script => script.id === id);
       if (!next || next.content !== runtime.content || next.name !== runtime.name || next.scopeOwner !== runtime.scopeOwner) {
-        runtime.frame.remove(); scriptFrames.delete(id);
+        removed.push(runtime.frame); scriptFrames.delete(id);
       }
     }
-    for (const script of active) {
+    if (removed.length) {
+      const pending = beginUnload(removed);
+      for (const frame of removed) frame.remove();
+      const teardown = trackUnload(removed, pending);
+      if (teardown) scriptTeardown = Promise.all([scriptTeardown, teardown]).then(() => variables.flush());
+    }
+    let waiting;
+    do { waiting = scriptTeardown; await waiting; } while (waiting !== scriptTeardown);
+    if (unloadFailure) throw unloadFailure;
+    if (closing) return;
+    const current = scripts.enabledScripts();
+    if (new Set(current.map(script => script.id)).size !== current.length) throw new Error('tavern_duplicate_script_identity');
+    for (const script of current) {
       if (scriptFrames.has(script.id)) continue;
       const frame = document.createElement('iframe');
       frame.name = frame.id = `TH-script--${script.name}--${script.id}`;
@@ -372,56 +452,85 @@ try {
   function renderScriptPanel() {
     const panel = document.querySelector('#scripts');
     panel.querySelector('summary').textContent = bootstrap.labels.scripts;
+    const editor = document.querySelector('#script-editor');
+    if (editor.children.length === 4) {
+      const [name, source, save, cancel] = editor.children;
+      name.setAttribute('aria-label', bootstrap.labels.scriptName);
+      source.setAttribute('aria-label', bootstrap.labels.scriptSource);
+      save.textContent = bootstrap.labels.save;
+      cancel.textContent = bootstrap.labels.cancel;
+    }
     const container = document.querySelector('#script-list');
     container.replaceChildren();
     for (const [scope, store] of Object.entries(scripts.stores)) {
+      const ensureCurrent = () => {
+        if (scripts.stores[scope] !== store) throw new Error('tavern_conflict: script binding changed');
+      };
       const section = document.createElement('section');
       const scopeLabel = document.createElement('label');
       const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = store.enabled;
-      enabled.onchange = () => { try { store.enabled = enabled.checked; } catch (error) { fail(error); } };
+      enabled.onchange = () => { try { ensureCurrent(); store.enabled = enabled.checked; } catch (error) { fail(error); } };
       scopeLabel.append(enabled, document.createTextNode(bootstrap.labels[scope])); section.append(scopeLabel);
       const trees = window.TavernHelper.getScriptTrees({ type: scope });
-      function row(item, folderIndex, index) {
+      function row(item) {
         const line = document.createElement('div');
         const label = document.createElement('label');
         const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.checked = item.enabled;
         toggle.onchange = () => {
-          try { window.TavernHelper.updateScriptTreesWith(trees => {
-            const target = folderIndex === null ? trees[index] : trees[folderIndex].scripts[index];
-            target.enabled = toggle.checked; return trees;
-          }, { type: scope }); } catch (error) { fail(error); }
+          try {
+            ensureCurrent();
+            window.TavernHelper.updateScriptTreesWith(trees => {
+              const target = trees.flatMap(tree => tree.type === 'folder' ? [tree, ...tree.scripts] : [tree])
+                .find(node => node.id === item.id);
+              if (!target || target.type !== item.type || target.name !== item.name ||
+                  (item.type === 'script' && target.content !== item.content)) {
+                throw new Error('tavern_conflict: script node changed');
+              }
+              target.enabled = toggle.checked; return trees;
+            }, { type: scope });
+          } catch (error) { fail(error); }
         };
         label.append(toggle, document.createTextNode(item.name));
         line.append(label);
         if (item.type === 'script') {
           line.dataset.scriptId = item.id;
           const edit = document.createElement('button'); edit.textContent = bootstrap.labels.edit;
-          edit.onclick = () => openScriptEditor(scope, item.id);
+          edit.onclick = () => { try { ensureCurrent(); openScriptEditor(scope, item.id); } catch (error) { fail(error); } };
           line.append(edit);
         }
         section.append(line);
       }
-      trees.forEach((tree, index) => { row(tree, null, index); if (tree.type === 'folder') tree.scripts.forEach((item, child) => row(item, index, child)); });
+      trees.forEach(tree => { row(tree); if (tree.type === 'folder') tree.scripts.forEach(item => row(item)); });
       const add = document.createElement('button'); add.textContent = bootstrap.labels.newScript;
-      add.onclick = () => { try { window.TavernHelper.updateScriptTreesWith(trees => [...trees,
+      add.onclick = () => { try { ensureCurrent(); window.TavernHelper.updateScriptTreesWith(trees => [...trees,
         { type: 'script', name: bootstrap.labels.newScript }], { type: scope }); } catch (error) { fail(error); } };
       section.append(add); container.append(section);
     }
   }
   function openScriptEditor(scope, id) {
+    const owner = scripts.stores[scope]?.owner;
     const tree = window.TavernHelper.getScriptTrees({ type: scope });
     const script = tree.flatMap(item => item.type === 'folder' ? item.scripts : [item]).find(item => item.id === id);
+    let baselineName = script.name, baselineContent = script.content;
     const container = document.querySelector('#script-editor'); container.replaceChildren();
     const name = document.createElement('input'); name.type = 'text'; name.value = script.name; name.setAttribute('aria-label', bootstrap.labels.scriptName);
     const source = document.createElement('textarea'); source.value = script.content; source.setAttribute('aria-label', bootstrap.labels.scriptSource);
     const save = document.createElement('button'); save.textContent = bootstrap.labels.save;
     save.onclick = async () => { try {
+      const savedName = name.value, savedSource = source.value;
+      if (scripts.stores[scope]?.owner !== owner) throw new Error('tavern_conflict: script binding changed');
       window.TavernHelper.updateScriptTreesWith(trees => {
         const current = trees.flatMap(item => item.type === 'folder' ? item.scripts : [item]).find(item => item.id === id);
         if (!current) throw new Error('tavern_script_removed');
-        current.name = name.value; current.content = source.value; return trees;
+        if (current.name !== baselineName || current.content !== baselineContent) {
+          throw new Error('tavern_conflict: script changed during edit');
+        }
+        current.name = savedName; current.content = savedSource; return trees;
       }, { type: scope });
-      await variables.flush(); container.replaceChildren(); renderScriptPanel();
+      baselineName = savedName; baselineContent = savedSource;
+      await variables.flush();
+      if (!container.contains(save) || name.value !== savedName || source.value !== savedSource) return;
+      container.replaceChildren(); renderScriptPanel();
     } catch (error) { fail(error); } };
     const cancel = document.createElement('button'); cancel.textContent = bootstrap.labels.cancel;
     cancel.onclick = () => { container.replaceChildren(); renderScriptPanel(); };
@@ -433,6 +542,7 @@ try {
     const panel = document.querySelector('#worldbooks');
     panel.querySelector('summary').textContent = bootstrap.labels.worldbooks;
     const names = worldbooks.api.getWorldbookNames();
+    worldbookDrafts.keepWorlds(names);
     if (!names.includes(selectedWorldbook)) selectedWorldbook = names[0];
     const selected = selectedWorldbook;
     const entries = selected ? await worldbooks.api.getWorldbook(selected) : [];
@@ -443,7 +553,14 @@ try {
     select.onchange = () => { selectedWorldbook = select.value; renderWorldbooks().catch(fail); };
     const name = document.createElement('input'); name.type = 'text'; name.setAttribute('aria-label', bootstrap.labels.worldbookName);
     const add = document.createElement('button'); add.textContent = bootstrap.labels.newWorldbook;
-    add.onclick = async () => { try { await worldbooks.api.createWorldbook(name.value); selectedWorldbook = name.value; await renderWorldbooks(); } catch(error) { fail(error); } };
+    add.onclick = async () => {
+      try {
+        const created = name.value;
+        await worldbooks.api.createWorldbook(created);
+        selectedWorldbook = created;
+        await renderWorldbooks();
+      } catch (error) { fail(error); }
+    };
     container.append(select,name,add);
     if (!selected) return;
     const bind = document.createElement('button'); bind.textContent = bootstrap.labels.bindChatWorldbook;
@@ -456,16 +573,27 @@ try {
       const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = draft.enabled; enabled.setAttribute('aria-label', bootstrap.labels.enabled);
       const label = document.createElement('input'); label.type = 'text'; label.value = draft.name; label.setAttribute('aria-label', bootstrap.labels.worldbookEntryName);
       const content = document.createElement('textarea'); content.value = draft.content; content.setAttribute('aria-label', bootstrap.labels.worldbookContent);
-      const capture = () => worldbookDrafts.edit(selected, entry.uid, { name: label.value, content: content.value, enabled: enabled.checked });
+      const capture = () => worldbookDrafts.edit(selected, entry.uid, { name: label.value, content: content.value, enabled: enabled.checked }, entry);
       for (const control of [enabled, label, content]) control.addEventListener('input', capture);
       const save = document.createElement('button'); save.textContent = bootstrap.labels.save;
       save.onclick = () => {
-        const captured = capture();
+        const captured = worldbookDrafts.pending(selected, entry.uid);
+        if (!captured) return;
+        const dirty = [...captured.dirty];
+        if (!dirty.length) { worldbookDrafts.saved(selected, entry.uid, captured); return; }
         return worldbooks.api.updateWorldbookWith(selected, values => {
           const current = values.find(value => value.uid === entry.uid);
           if (!current) throw new Error('tavern_worldbook_entry_removed');
-          current.name = captured.name; current.content = captured.content; current.enabled = captured.enabled; return values;
-        }, {render:'immediate'}).then(() => worldbookDrafts.saved(selected, entry.uid, captured), fail);
+          for (const field of dirty) {
+            if (current[field] !== captured.base[field] && current[field] !== captured.values[field]) {
+              throw new Error('tavern_conflict: worldbook entry changed');
+            }
+          }
+          for (const field of dirty) current[field] = captured.values[field];
+          return values;
+        }, {render:'immediate'}).then(async () => {
+          if (worldbookDrafts.saved(selected, entry.uid, captured)) await renderWorldbooks();
+        }).catch(fail);
       };
       const remove = document.createElement('button'); remove.textContent = bootstrap.labels.delete;
       remove.onclick = () => worldbooks.api.deleteWorldbookEntries(selected,value => value.uid === entry.uid,{render:'immediate'})
@@ -486,12 +614,26 @@ try {
       const section = document.createElement('section');
       const label = document.createElement('label');
       const enabled = document.createElement('input'); enabled.type = 'checkbox'; enabled.checked = store.enabled;
-      enabled.onchange = () => { void regexRuntime.setEnabled(scope, enabled.checked).catch(fail); };
+      enabled.onchange = () => {
+        const wanted = enabled.checked;
+        void regexRuntime.setEnabled(scope, wanted, store.owner, store.revision)
+          .then(revision => { store.enabled = wanted; store.revision = revision; }, error => {
+            if (enabled.checked === wanted) enabled.checked = store.enabled;
+            fail(error);
+          });
+      };
       label.append(enabled, document.createTextNode(bootstrap.labels[scope === 'global' ? 'globalRegexes' : scope])); section.append(label);
-      store.rules.forEach((rule, index) => {
+      store.rules.forEach(rule => {
         const row = document.createElement('label');
         const toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.checked = !rule.disabled;
-        toggle.onchange = () => { void regexRuntime.setRuleEnabled(scope, index, toggle.checked).catch(fail); };
+        toggle.onchange = () => {
+          const wanted = toggle.checked;
+          void regexRuntime.setRuleEnabled(scope, rule.id, wanted, store.owner, store.revision)
+            .then(revision => { rule.disabled = !wanted; store.revision = revision; }, error => {
+              if (toggle.checked === wanted) toggle.checked = !rule.disabled;
+              fail(error);
+            });
+        };
         row.append(toggle, document.createTextNode(rule.scriptName)); section.append(row);
       });
       container.append(section);
@@ -517,10 +659,12 @@ try {
   // payload, so a refresh that republishes a hand-copied subset is how a rebound
   // or unbound character leaves stale card metadata in {{charversion}} /
   // {{greeting}} / {{charcreatornotes}} while {{char}} already shows the new one.
-  const projectionFields = ['labels', 'macro_environment', 'send_if_empty', 'regexes',
+  const projectionFields = ['locale', 'labels', 'macro_environment', 'send_if_empty', 'host_budget', 'regexes',
     'depth_prompt', 'creator_notes', 'character_version', 'greetings'];
   const applyProjection = snapshot => { for (const field of projectionFields) bootstrap[field] = snapshot[field]; };
-  refreshFromCore = async (beforeRender = null) => {
+  let refreshReady = Promise.resolve(), projectionVersion = 0;
+  const pendingMessageRefresh = new Set();
+  const runRefreshFromCore = async (beforeRender, release) => {
     if (closing || (triggersPending() && !beforeRender)) return;
     for (let attempt = 0; attempt < 8; attempt++) {
       await variables.flush();
@@ -532,12 +676,27 @@ try {
       if (sequence !== variables.sequence() || settingsSequence !== stHost.sequence() || stChat.hasPendingWrites()) continue;
       followNewMessages = !bootstrap.helper_visible && incoming.messages.slice(bootstrap.messages.length).some(message => message.role === 'user');
       const regexChanged = JSON.stringify(incoming.regexes) !== JSON.stringify(bootstrap.regexes);
+      const variablesChanged = Object.keys(incoming.variables).length !== Object.keys(bootstrap.variables).length ||
+        Object.entries(incoming.variables).some(([key, value]) =>
+          bootstrap.variables[key]?.variables_json !== value.variables_json ||
+          !!bootstrap.variables[key]?.version.revision !== !!value.version.revision);
+      // Display regex depth is measured from the final floor, so adding or
+      // removing a message changes the render of every earlier floor.
+      const depthChanged = incoming.messages.length !== bootstrap.messages.length;
+      const messageMacrosChanged = JSON.stringify(KeveraRuntime.messageMacroState(incoming.messages)) !==
+        JSON.stringify(KeveraRuntime.messageMacroState(bootstrap.messages));
       // A core refresh hands back fresh objects for unchanged content, so the
       // comparison is on the fields display rendering reads, not identity.
-      const projectionChanged = regexChanged || projectionFields.some(
+      const projectionChanged = depthChanged || messageMacrosChanged || regexChanged || variablesChanged || projectionFields.some(
         field => JSON.stringify(incoming[field]) !== JSON.stringify(bootstrap[field]));
-      const changed = incoming.messages.flatMap((message, index) =>
-        !regexChanged && ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) ? [] : [index]);
+      const changed = incoming.messages.flatMap((message, index) => {
+        // A replaced snapshot object aborts a render already in flight. Restart
+        // it even when the message contents did not change.
+        const unfinished = materialized.has(index) && !panels.get(index)?.__keRendered;
+        return !pendingMessageRefresh.has(index) && !projectionChanged && !unfinished &&
+          ['id', 'text', 'status', 'name', 'role', 'swipe_id'].every(key => bootstrap.messages[index]?.[key] === message[key]) &&
+          bootstrap.messages[index]?.swipes?.length === message.swipes?.length ? [] : [index];
+      });
       const frames = [];
       for (const [index, panel] of panels) {
         if (index >= incoming.messages.length || changed.includes(index)) {
@@ -570,8 +729,12 @@ try {
       if (sequence !== variables.sequence() || settingsSequence !== stHost.sequence() || stChat.hasPendingWrites()) continue;
       stHost.replaceSnapshot(incoming.host_settings);
       variables.replaceSnapshots(incoming.variables);
+      bootstrap.variables = incoming.variables;
       messagesApi.replaceSnapshot(incoming);
+      for (const index of changed) pendingMessageRefresh.add(index);
       applyProjection(incoming);
+      document.documentElement.lang = bootstrap.locale;
+      document.querySelector('#script-settings > summary').textContent = bootstrap.labels.scriptSettings;
       updateDisplay({ presentation: incoming.presentation });
       regexRuntime.replaceSnapshots(incoming.regexes);
       // Only a projection that display rendering actually reads supersedes the
@@ -579,26 +742,37 @@ try {
       // to re-derive its macros and display regexes.
       if (regexChanged || projectionChanged) rendered.clear();
       worldbooks.replaceSnapshot(incoming.worldbooks);
+      scripts = KeveraRuntime.initializeScripts(incoming.scripts, variables, send, refreshScripts, window._);
+      variables.attachScripts(scripts);
       // A rebuild replaces the editor controls, so it only happens when the
       // world book projection actually changed; an unrelated message refresh
       // must not cost an editor rebuild or its RPC.
-      const worldbookProjectionNow = JSON.stringify(incoming.worldbooks);
+      const worldbookProjectionNow = JSON.stringify([incoming.worldbooks, incoming.labels]);
       if (worldbookProjection !== worldbookProjectionNow) {
         await renderWorldbooks();
         worldbookProjection = worldbookProjectionNow;
       }
       renderRegexPanel();
       await publishDisplayEnabled();
-      scripts = KeveraRuntime.initializeScripts(incoming.scripts, variables, send, refreshScripts, window._);
-      variables.attachScripts(scripts);
-      renderScripts();
+      await renderScripts();
       // Measured heights belong to the previous snapshot: a regex change moves
       // every height, and a changed message moves its own.
       if (regexChanged) planner.invalidate();
       planner.reset(incoming.messages.map(message => message.id), index => estimatePanelHeight(index));
       for (const index of changed) planner.invalidate(index);
-      if (beforeRender) await beforeRender();
-      await refreshMessages(changed, 'affected', !!beforeRender, beforeRender ? 'normal' : undefined);
+      const version = ++projectionVersion;
+      // A message listener may start another refresh; its callback must run outside this lock.
+      release();
+      let beforeRenderFailed = false, beforeRenderError;
+      try { if (beforeRender) await beforeRender(); }
+      catch (error) { beforeRenderFailed = true; beforeRenderError = error; }
+      if (version !== projectionVersion) {
+        if (beforeRenderFailed) throw beforeRenderError;
+        return;
+      }
+      await refreshMessages(changed, 'affected', !!beforeRender && !beforeRenderFailed,
+        beforeRender ? 'normal' : undefined);
+      if (version !== projectionVersion) return;
       if (followNewMessages) {
         following = true;
         followLatest();
@@ -606,9 +780,17 @@ try {
       }
       syncWindow();
       scheduleLayoutSync();
+      pendingMessageRefresh.clear();
+      if (beforeRenderFailed) throw beforeRenderError;
       return;
     }
     throw new Error('tavern_snapshot_busy');
+  };
+  refreshFromCore = (beforeRender = null) => {
+    const previous = refreshReady;
+    let release;
+    refreshReady = new Promise(resolve => { release = resolve; });
+    return previous.then(() => runRefreshFromCore(beforeRender, release)).finally(release);
   };
   async function publishDisplayEnabled() {
     const enabled = Object.values(regexRuntime.stores()).some(store => store.enabled &&
@@ -696,9 +878,13 @@ try {
     details.textContent = '⋯';
     details.title = bootstrap.labels.messageDetails;
     details.setAttribute('aria-label', bootstrap.labels.messageDetails);
-    // The index, not the id, is captured: deleting a message shifts what this
-    // panel shows while the panel itself is reused.
-    details.onclick = () => send('messageDetails', { id: bootstrap.messages[index]?.id }).catch(fail);
+    // A snapshot can change the index before this panel is repainted. Follow
+    // the message it currently shows, then let refreshPanel update that id.
+    details.onclick = () => {
+      const id = panel.dataset.messageId;
+      if (!bootstrap.messages.some(message => message.id === id)) return;
+      return send('messageDetails', { id }).catch(fail);
+    };
     heading.append(name, details);
     const content = document.createElement('div');
     content.className = 'message-content';
@@ -717,12 +903,21 @@ try {
     return panel;
   }
 
-  function refreshPlaceholder(index) {
+  function refreshPanel(index) {
     const message = bootstrap.messages[index];
     const panel = ensurePanel(index);
+    if (panel.dataset.messageId !== message.id) {
+      panel.dataset.messageId = message.id;
+      delete panel.dataset.keKeepAlive;
+    }
     if (panel.dataset.role !== message.role) panel.dataset.role = message.role;
     const name = panel.querySelector('strong');
     if (name.textContent !== message.name) name.textContent = message.name;
+    const details = panel.querySelector('button');
+    if (details.title !== bootstrap.labels.messageDetails) {
+      details.title = bootstrap.labels.messageDetails;
+      details.setAttribute('aria-label', bootstrap.labels.messageDetails);
+    }
     if (materialized.has(index)) return;
     const estimate = estimatePanelHeight(index);
     planner.setEstimate(index, estimate);
@@ -750,7 +945,7 @@ try {
     const message = bootstrap.messages[messageId];
     if (!message || !materialized.has(messageId)) return;
     const panel = panels.get(messageId);
-    if (!panel) return;
+    if (!panel || panel.dataset.messageId !== message.id) return;
     rendered.delete(message.id);
     const revision = panel.renderRevision ?? (panel.renderRevision = Symbol());
     await mountMessage(messageId, panel, revision);
@@ -764,7 +959,8 @@ try {
     const cached = rendered.get(message.id);
     if (!cached || cached.sequence !== variables.sequence()) return null;
     if (cached.text !== message.text || cached.role !== message.role
-      || cached.status !== message.status) return null;
+      || cached.status !== message.status || cached.swipe_id !== message.swipe_id
+      || cached.swipe_count !== message.swipes.length) return null;
     if (cached.depth !== bootstrap.messages.length - index - 1) return null;
     return cached;
   }
@@ -801,7 +997,8 @@ try {
     // A reclaim still unloading may be about to enqueue variable writes; it
     // settles before this render re-enters the window.
     await awaitReclaim(messageId);
-    if (closing || panel.renderRevision !== revision || !panel.isConnected) return;
+    if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message ||
+        panel.dataset.messageId !== message.id || !panel.isConnected) return;
     if (!materialized.has(messageId)) return;
     const contentPanel = panelContent(panel);
     contentPanel.style.height = '';
@@ -847,6 +1044,7 @@ try {
     // An in-flight render belongs to the message that just left the window.
     panel.renderRevision = Symbol();
     content.replaceChildren();
+    panel.__keRendered = false;
     // Reclaimed before it rendered: put the placeholder back, because a render
     // that was still waiting for its blocks had already released it.
     if (settled && height > chromeFor(role)) {
@@ -988,12 +1186,12 @@ try {
     if (previous.length) {
       const pending = beginUnload(previous);
       contentPanel.replaceChildren();
+      panel.__keRendered = false;
       trackReclaim(messageId, previous, pending);
       await awaitReclaim(messageId);
     }
     if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
     if (!materialized.has(messageId)) return;
-    const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
     contentPanel.style.height = '';
     contentPanel.replaceChildren();
     panel.__keRendered = false;
@@ -1005,11 +1203,13 @@ try {
       scheduleLayoutSync();
       return;
     }
+    const displayed = regexRuntime.render(message.text, message.role === 'user' ? 'user_input' : 'ai_output', bootstrap.messages.length - messageId - 1);
     const { blocks } = await send('renderMarkdown', { text: displayed });
     if (closing || panel.renderRevision !== revision || bootstrap.messages[messageId] !== message || !panel.isConnected) return;
     if (!materialized.has(messageId)) return;
     rendered.set(message.id, { sequence: variables.sequence(), text: message.text,
-      role: message.role, status: message.status,
+      role: message.role, status: message.status, swipe_id: message.swipe_id,
+      swipe_count: message.swipes.length,
       depth: bootstrap.messages.length - messageId - 1, displayed, blocks });
     contentPanel.append(...renderBlocks(messageId, message, blocks, revision));
     // A message whose blocks are all empty still rendered; it just has no frame
@@ -1076,10 +1276,25 @@ try {
         <script>parent.bindTavernFrame(window);document.documentElement.style.setProperty('--TH-viewport-height', parent.innerHeight + 'px');</script>`;
       // Let Gecko parse full documents as documents; nested html/head/body tags
       // inside a host body change their layout and style cascade.
+      let documentHtml = content;
+      if (block.isDocument) {
+        // In a headless document, insert before the body but after the doctype
+        // and html opener so the browser keeps its document mode and attributes.
+        let opening, htmlOpening, doctype;
+        for (const candidate of content.matchAll(/<!--[\s\S]*?(?:-->|$)|<!doctype\b(?:"[^"]*"|'[^']*'|[^'"<>])*>|<(?:head|html|body)\b(?:"[^"]*"|'[^']*'|[^'"<>])*>/gi)) {
+          const tag = candidate[0].toLowerCase();
+          if (tag.startsWith('<!--')) continue;
+          if (tag.startsWith('<head')) { opening = candidate; break; }
+          if (tag.startsWith('<body')) break;
+          if (tag.startsWith('<html') && !htmlOpening) htmlOpening = candidate;
+          if (tag.startsWith('<!doctype') && !doctype) doctype = candidate;
+        }
+        const insertion = opening ?? htmlOpening ?? doctype;
+        const offset = insertion ? insertion.index + insertion[0].length : 0;
+        documentHtml = content.slice(0, offset) + (opening ? head : `<head>${head}</head>`) + content.slice(offset);
+      }
       frame.srcdoc = block.isDocument
-        ? KeveraRuntime.replaceVhInContent(/<head\b[^>]*>/i.test(content)
-            ? content.replace(/<head\b[^>]*>/i, match => match + head)
-            : head + content)
+        ? KeveraRuntime.replaceVhInContent(documentHtml)
         : `<!doctype html><html><head>${head}</head><body>${KeveraRuntime.replaceVhInContent(content)}</body></html>`;
       frames.push(frame);
       void KeveraRuntime.eventSource.emit('message_iframe_render_started', frame.name).catch(fail);
@@ -1100,11 +1315,14 @@ try {
     if (mode === 'all') {
       planner.reset(bootstrap.messages.map(message => message.id), index => estimatePanelHeight(index));
     }
-    const targets = mode === 'all' ? bootstrap.messages.map((_, index) => index) : indices;
-    for (const index of targets) {
+    const targets = (mode === 'all' ? bootstrap.messages.map((_, index) => index) : indices)
+      .map(index => ({ index, id: bootstrap.messages[index]?.id }));
+    for (const { index, id } of targets) {
+      if (!id || bootstrap.messages[index]?.id !== id) continue;
+      refreshPanel(index);
       // Windowed out: only its placeholder and estimate are refreshed, and the
       // render happens when it comes back into view.
-      if (!materialized.has(index)) { refreshPlaceholder(index); continue; }
+      if (!materialized.has(index)) continue;
       // A logical update re-derives the markup; the waiting text for a message
       // that is still generating is an update, not a remount.
       const emitted = updateMessage(index, source);
@@ -1129,7 +1347,7 @@ try {
     }
     scheduleLayoutSync();
   }, { passive: true });
-  renderScripts();
+  await renderScripts();
   renderRegexPanel();
   await publishDisplayEnabled();
   await renderWorldbooks();

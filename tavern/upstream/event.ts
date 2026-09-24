@@ -1,22 +1,31 @@
 // Adapted for KeveraNext on 2026-09-08: ST imports and stop-handle identity.
 // Upstream JS-Slash-Runner 8e0f4324e7d051025a333831411f03bd3145fac8; see LICENSE.
-import { _getButtonEvent, _getIframeName, getOrSet, eventSource } from "../host";
+import { _getButtonEvent, getOrSet, eventSource } from "../host";
 import type { LiteralUnion } from "type-fest";
 /* eslint-disable @typescript-eslint/no-unsafe-function-type */
 
-const iframe_event_listener_wrapper_map: Map<string, Map<string, Map<Function, Function>>> = new Map();
+const iframe_event_listener_wrapper_map: WeakMap<Window, Map<string, Map<Function, Set<Function>>>> = new WeakMap();
 
-function get_event_listener_wrapper_map(this: Window): Map<string, Map<Function, Function>> {
-  return getOrSet(
-    iframe_event_listener_wrapper_map,
-    _getIframeName.call(this),
-    () => new Map<string, Map<Function, Function>>(),
-  );
+function get_event_listener_wrapper_map(this: Window): Map<string, Map<Function, Set<Function>>> {
+  let event_listener_wrapper_map = iframe_event_listener_wrapper_map.get(this);
+  if (!event_listener_wrapper_map) {
+    event_listener_wrapper_map = new Map();
+    iframe_event_listener_wrapper_map.set(this, event_listener_wrapper_map);
+  }
+  return event_listener_wrapper_map;
 }
 
-function get_listener_wrapper_map(this: Window, event_type: string): Map<Function, Function> {
+function get_listener_wrapper_map(this: Window, event_type: string): Map<Function, Set<Function>> {
   const event_listener_wrapper_map = get_event_listener_wrapper_map.call(this);
-  return getOrSet(event_listener_wrapper_map, event_type, () => new Map<Function, Function>());
+  return getOrSet(event_listener_wrapper_map, event_type, () => new Map<Function, Set<Function>>());
+}
+
+function remove_listener_wrapper(this: Window, event_type: string, listener: Function, wrapper: Function): void {
+  const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
+  const wrappers = listener_wrapper_map.get(listener);
+  if (!wrappers?.delete(wrapper)) return;
+  if (wrappers.size === 0) listener_wrapper_map.delete(listener);
+  eventSource.removeListener(event_type, wrapper);
 }
 
 function register_listener_wrapper(
@@ -26,57 +35,51 @@ function register_listener_wrapper(
   options: { once?: boolean } = {},
 ): Function {
   const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
-  return getOrSet(listener_wrapper_map, listener, () => {
-    const wrapper = (...args: any[]) => {
-      const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
-      if (!listener_wrapper_map?.has(listener)) {
-        eventSource.removeListener(event_type, wrapper);
+  const wrappers = getOrSet(listener_wrapper_map, listener, () => new Set<Function>());
+  const wrapper = (...args: any[]) => {
+    if (!wrappers.has(wrapper)) return;
+
+    if (
+      [
+        tavern_events.MESSAGE_SWIPED,
+        tavern_events.MESSAGE_SENT,
+        tavern_events.MESSAGE_RECEIVED,
+        tavern_events.MESSAGE_EDITED,
+        tavern_events.MESSAGE_UPDATED,
+        tavern_events.USER_MESSAGE_RENDERED,
+        tavern_events.CHARACTER_MESSAGE_RENDERED,
+      ].some(event => event === event_type)
+    ) {
+      args[0] = parseInt(args[0]);
+      if (isNaN(args[0])) {
         return;
       }
+    }
 
-      if (
-        [
-          tavern_events.MESSAGE_SWIPED,
-          tavern_events.MESSAGE_SENT,
-          tavern_events.MESSAGE_RECEIVED,
-          tavern_events.MESSAGE_EDITED,
-          tavern_events.MESSAGE_UPDATED,
-          tavern_events.USER_MESSAGE_RENDERED,
-          tavern_events.CHARACTER_MESSAGE_RENDERED,
-        ].some(event => event === event_type)
-      ) {
-        args[0] = parseInt(args[0]);
-        if (isNaN(args[0])) {
-          return;
-        }
-      }
-
-      const result = listener(...args);
-
-      if (options.once) {
-        _eventRemoveListener.call(this, event_type, listener as any);
-      }
-
-      return result;
-    };
-    return wrapper;
-  });
+    try {
+      return listener(...args);
+    } finally {
+      if (options.once) remove_listener_wrapper.call(this, event_type, listener, wrapper);
+    }
+  };
+  wrappers.add(wrapper);
+  return wrapper;
 }
 
 type EventOnReturn = {
   stop: () => void;
 };
 
-function make_event_on_return(this: Window, event_type: string, listener: Function) {
+function make_event_on_return(this: Window, event_type: string, listener: Function, wrapper: Function) {
   return {
-    stop: () => _eventRemoveListener.call(this, event_type, listener as any),
+    stop: () => remove_listener_wrapper.call(this, event_type, listener, wrapper),
   };
 }
 
 export function _eventOn<T extends EventType>(this: Window, event_type: T, listener: ListenerType[T]): EventOnReturn {
   const wrapped = register_listener_wrapper.call(this, event_type, listener);
   eventSource.on(event_type, wrapped);
-  return make_event_on_return.call(this, event_type, listener);
+  return make_event_on_return.call(this, event_type, listener, wrapped);
 }
 
 /** @deprecated */
@@ -89,9 +92,10 @@ export function _eventMakeLast<T extends EventType>(
   event_type: T,
   listener: ListenerType[T],
 ): EventOnReturn {
+  _eventRemoveListener.call(this, event_type, listener);
   const wrapped = register_listener_wrapper.call(this, event_type, listener);
   eventSource.makeLast(event_type, wrapped);
-  return make_event_on_return.call(this, event_type, listener);
+  return make_event_on_return.call(this, event_type, listener, wrapped);
 }
 
 export function _eventMakeFirst<T extends EventType>(
@@ -99,15 +103,16 @@ export function _eventMakeFirst<T extends EventType>(
   event_type: T,
   listener: ListenerType[T],
 ): EventOnReturn {
+  _eventRemoveListener.call(this, event_type, listener);
   const wrapped = register_listener_wrapper.call(this, event_type, listener);
   eventSource.makeFirst(event_type, wrapped);
-  return make_event_on_return.call(this, event_type, listener);
+  return make_event_on_return.call(this, event_type, listener, wrapped);
 }
 
 export function _eventOnce<T extends EventType>(this: Window, event_type: T, listener: ListenerType[T]): EventOnReturn {
   const wrapped = register_listener_wrapper.call(this, event_type, listener, { once: true });
   eventSource.once(event_type, wrapped);
-  return make_event_on_return.call(this, event_type, listener);
+  return make_event_on_return.call(this, event_type, listener, wrapped);
 }
 
 export async function _eventEmit<T extends EventType>(
@@ -132,12 +137,8 @@ export function _eventRemoveListener<T extends EventType>(
   listener: ListenerType[T],
 ): void {
   const listener_wrapper_map = get_listener_wrapper_map.call(this, event_type);
-  if (listener_wrapper_map) {
-    const wrapper = listener_wrapper_map.get(listener);
-    if (wrapper) {
-      listener_wrapper_map.delete(listener);
-      eventSource.removeListener(event_type, wrapper);
-    }
+  for (const wrapper of listener_wrapper_map.get(listener) ?? []) {
+    remove_listener_wrapper.call(this, event_type, listener, wrapper);
   }
 }
 
@@ -159,7 +160,7 @@ export function _eventClearAll(this: Window): void {
       _eventRemoveListener.call(this, event_type, listener as any);
     });
   });
-  iframe_event_listener_wrapper_map.delete(_getIframeName.call(this));
+  iframe_event_listener_wrapper_map.delete(this);
 }
 
 type EventType = IframeEventType | TavernEventType | string;

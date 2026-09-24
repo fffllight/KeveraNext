@@ -109,8 +109,12 @@ assembled request reaches the Web `GENERATE_AFTER_DATA` listeners before `Starte
 failed or still-macro-like prompt is refused instead of reaching the Provider. The same
 callback publishes the real request data through `CHAT_COMPLETION_SETTINGS_READY`
 (model, stream, the sampling values Core resolved and the tools its runtime resolved)
-and accepts listener changes to messages, sampling and the tool set after revalidation;
-values Kevera cannot honour fail explicitly rather than being faked or ignored. A
+and accepts listener changes to messages, sampling and the tool set after revalidation.
+The Web callback tracks original message objects and temporary source tokens so
+reordered or cloned messages retain their canonical source identities. It strips
+those tokens before returning the prompt to Core; newly constructed messages have
+no source identity.
+Values Kevera cannot honour fail explicitly rather than being faked or ignored. A
 listener may drop a tool from the advertised set, but it cannot invent or redefine one:
 tool execution belongs to the Core runtime, so an unknown definition fails before the
 Provider instead of being advertised and then failing at call time. Worldbook scanning
@@ -122,6 +126,9 @@ callback injected into the shared preparation, because that module is also evalu
 Core where no host event source exists; `WORLDINFO_SCAN_DONE` stays unsupported rather
 than being faked, since ST emits it from a scan loop whose mutable payload steers the
 scan.
+Each helper generation carries a run ID distinct from its script-visible generation ID;
+Core checks it before accepting a stop or output failure, so a late command from a
+previous run cannot cancel a new run that reuses the visible ID.
 Imported preset preparation, preset history variable macros and ordinary-chat source-ingestion regexes remain incomplete
 and their dependencies fail explicitly before helper generation.
 The current partial implementation, Gecko 155 file-access configuration, API gaps and

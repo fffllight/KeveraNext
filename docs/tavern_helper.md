@@ -942,7 +942,9 @@ JS ok: error=String("tavern_unsupported")
 
 - `{{chardepthprompt}}`、`{{creatornotes}}`、`{{charversion}}`/`{{char_version}}`、`{{greeting}}`/`{{charfirstmessage}}`（含 `::N` 索引：0 = `first_mes`，N ≥ 1 = 第 N 条 `alternate_greetings`，越界为空串）——值来自 Core 已有的卡片运行时投影；`character_version` 由 `load_tavern_snapshot` 新增转发。
 - `{{maxPrompt}}`/`{{maxPromptTokens}}`、`{{maxContext}}`/`{{maxContextTokens}}`、`{{maxResponse}}`/`{{maxResponseTokens}}`——`script.js` 的 `getMaxPromptTokens()` 定义为 `getMaxContextTokens() - getMaxResponseTokens()`，因此分别取当前模型的上下文窗口、回复预留与两者之差；`history_context` 把它们放进同一份快照投影，字段 pass 也注入同一份值，Web 预览与 Core 重算因此一致。
-- 这些宏只在对应值存在时注册：没有卡片运行时字段或无预算的路径（输入框宏、未设置上下文窗口的会话）继续显式失败，不返回空串。
+- 这些宏只在对应值存在时注册：没有卡片运行时字段或未设置上下文窗口的会话继续显式失败，不返回空串。
+
+宿主 `bootstrap` 现在也投影同一份活动模型预算，供 `substitudeMacros` 使用；刷新快照会同步更新该值。输入和输出宏的 Core 重算使用相同投影，避免 Web 已展开预算宏却在提交时因结果不一致而拒绝。
 
 **剩余未实现项的判定（有证据，不再当作缺口）**：
 
@@ -964,7 +966,11 @@ JS ok: error=String("tavern_unsupported")
 - **原生（非助手）发送从不执行卡片 `creator_notes` 里的写入宏。** 原生装配把 JS 的 eager 字段 pass 传 `expand_fields=false`（"Core 自己渲染卡片字段"），而 Core 的 `native_macro_fields` 只覆盖会被渲染的六个卡片字段，`creator_notes` 不在其中；更糟的是 `expand_native_prompt_macros` 只在"某个字段含 `{{`"时才继续，因此当唯一带宏的字段就是 creator notes 时，整段 pass 直接早退。ST 的 eager pass 对 creator notes 只求效果（其文本不进请求），所以这是静默丢失副作用。修复：`CardPromptFields` 增加 `creator_notes`，`NativeMacroField` 增加只求效果的 `CardCreatorNotes`，`expand_native_prompt_macros` 新增 `eager_card_fields` 参数——只有原生装配传 `true`（助手 `generate` 与 `/trigger` 传 `false`，因为那里的 JS 字段 pass 已经执行过一次，重复执行会改变两侧宏计数并触发 `tavern_conflict`）。该字段追加在批次末尾，因此不影响此前各字段的既有计数。
 - `text_snapshot` 里 `"greetings"` 键重复出现两次（值相同，无行为影响，纯重复语句），已删除其中一处。
 
-**仍存在但本轮未改（有依据的记录）**. 同一 eager 语义下的 `first_mes` 与 `alternate_greetings` 写入宏在原生路径同样不会执行：`native_macro_fields` 也不包含它们。这与上一项同源，但文档此前未声明该行为，且问候语本身是已持久化的真实消息、其宏在插入时与每次请求时的执行次数需要单独判定（文档第 611 行仍明确"普通历史内的动态宏仍拒绝"），因此本轮只修文档已声明的 `creator_notes`，把问候语留作独立议题而不擅自扩大范围。
+**后续修复**. 原生生成现在也按酒馆 eager 字段 pass 求值 `first_mes` 与 `alternate_greetings` 的写入宏，即使该问候语未插入当前会话。提示词配置从角色记录读取当前问候语，避免合并卡片时的空占位覆盖它们。只提交宏效果，不改写已保存的问候消息；普通历史内的动态宏限制仍按第 611 行执行。
+
+**后续修复**. 酒馆快照的 `greetings` 也读取已合并的当前角色字段。`update_character_full` 修改问候语后，宏上下文立即使用新值，不再从导入时保存的原始卡片读取旧文本。
+
+**后续修复**. 旧版角色卡只有 `creatorcomment` 时，卡片解析器已将其视为作者备注；提示词字段和酒馆快照现在采用相同的回退规则，使该字段中的宏在原生生成时生效。
 
 **验证**. Core 583 passed / 0 failed / 8 ignored（新增 `native_generation_runs_card_creator_notes_macro_effects`：只有 creator notes 带写入宏时原生发送也必须提交该效果，修复前为 `Null`、修复后为 `1`）；`cargo fmt`、`cargo clippy --all-targets --all-features -- -D warnings` 通过；Tavern Web 63 passed（新增 `{{time_UTC+8}}` 在无 stamp 时仍拒绝、`first_mes` 缺失时 `{{greeting::N}}` 取到第 N 条 alternates）；`tavern && npm run build` 重建的 `runtime.js` 与源码重新构建的结果逐字节一致。修复后连续五轮复核（世界书扫描与 outlet、消息/变量/macro-like/正则宿主、`/trigger`/`st_host`/`generation`/`prompt_hook`、变量投影 `variables.js`、脚本树宿主与默认槽位顺序）未再发现新缺陷；这五轮均为自动化与源码比对，**没有**新的 APK/设备证据，HyperOS 真机与本轮改动对应的设备验收仍未进行。
 
@@ -978,7 +984,7 @@ JS ok: error=String("tavern_unsupported")
 - **提示词回调越过尚未结束的世界书激活监听器（P1）**。Core 用自己的通道发 `prompt`，与「历史准备里 `await notifyActivated`」之间没有全局顺序屏障，因此激活监听器先 await、再初始化变量时，提示词回调可能读到旧变量并提交。`tavern/host.ts` 现在持有**就绪门**：历史准备在派发计划前 `openHistoryGate`、在其监听器全部结束后 `closeHistoryGate`，`/trigger` 与助手 `generate` 两条独立分发路径在调用 `completePrompt` 前都 `awaitHistoryGate`。这是状态依赖而非固定延时；未被打开或已释放的门不构成等待。门归属于**开门的那个任务**（`HistoryGate` 句柄，不是 generation id 上的全局表），因此同名 id 被重用时旧准备既不会继承、也不会释放新任务的门（2026-09-11 二次复核修复）。任务到达终态或被断连时由终态释放门与刷新守卫，因为此时已没有读取者；`completePrompt` 也在跑任何监听器之前先校验任务是否还活着。
 - **设置快照替换使脚本持有的嵌套对象失效（P2）**。`stHost.replaceSnapshot` 原先删除 `extensionSettings` 的全部键再克隆整个 incoming 树，脚本常见的 `const config = extensionSettings.MyScript; config.enabled = true; saveSettingsDebounced()` 因此写进孤儿对象，即使 revision 完全没变也会丢修改。现在 revision 未变即为 no-op，真正的外部变化按「原位采用」写入已发布的同一批对象（数组保持同一实例、对象递归采用、被移除的键仍然删除）。数组元素同样原位采用，`config.rules[0]` 这类引用在外部只改其他字段时不会被替换（2026-09-11 二次复核修复）；身份跟随**位置**（与对象跟随键一致），被重排、替换或删除的元素不再被承诺引用，脚本对它的写入会落在该位置上现存的元素里，而不是落进一份不会被保存的孤儿。
 - **改绑角色后卡片宏上下文部分过期（P2）**。`refreshFromCore` 只重发快照中的一小部分字段，`{{charversion}}`/`{{greeting}}`/`{{charcreatornotes}}` 仍来自启动时绑定的卡片。现以**一份字段清单**（`labels`、`macro_environment`、`send_if_empty`、`regexes`、`depth_prompt`、`creator_notes`、`character_version`、`greetings`）整体投影，避免初始化与刷新各抄一遍字段。
-- **普通刷新覆盖世界书编辑草稿（P2）**。面板每次刷新都 `replaceChildren()` 重建控件（连与消息无关的刷新也会重建，并额外付出一次 RPC），未保存的名称/内容/启用状态因此丢失。现在只在世界书投影真正变化时重建；未保存输入存放在 DOM 之外的草稿表（`worldbook_drafts.js`，按书名 + 条目 uid），重建时恢复，保存或删除该条目才清除。**只有被真正编辑过的条目才持有草稿**：仅被显示过的条目跟随存储值，因此零输入时的外部更新在下次渲染立即可见（2026-09-11 二次复核修复：此前每次渲染都无条件建立草稿，等于把已显示条目全部当成草稿，外部更新被首个显示值遮蔽、保存按钮再把旧值写回）；保存写入的是点击保存时捕获的那一版草稿，保存进行期间产生的新编辑不会被这次保存清除。**仍存在的取舍**：同一书名 + 同一条目 uid 被外部改动、而本地又有该条目的草稿时，草稿优先且**不会**给出冲突提示（审计建议的「明确提示冲突」需要新增本地化文案与提示控件，本轮不引入）；保存走的是 `updateWorldbookWith` 的「先读当前书 → 只覆盖该条目的三个字段」，因此该条目的其他字段以及其他条目的外部改动不会被丢。
+- **普通刷新覆盖世界书编辑草稿（P2）**。面板每次刷新都 `replaceChildren()` 重建控件（连与消息无关的刷新也会重建，并额外付出一次 RPC），未保存的名称/内容/启用状态因此丢失。现在只在世界书投影真正变化时重建；Core 快照记录全部书籍的版本，包括未绑定但正在编辑的书，因此外部修改也能触发重建。未保存输入存放在 DOM 之外的草稿表（`worldbook_drafts.js`，按书名 + 条目 uid），重建时恢复，保存或删除该条目才清除。**只有被真正编辑过的条目才持有草稿**：仅被显示过的条目跟随存储值，因此零输入时的外部更新在下次渲染立即可见（2026-09-11 二次复核修复：此前每次渲染都无条件建立草稿，等于把已显示条目全部当成草稿，外部更新被首个显示值遮蔽、保存按钮再把旧值写回）；保存写入的是点击保存时捕获的那一版草稿，保存进行期间产生的新编辑不会被这次保存清除。**仍存在的取舍**：同一书名 + 同一条目 uid 被外部改动、而本地又有该条目的草稿时，草稿优先且**不会**给出冲突提示（审计建议的「明确提示冲突」需要新增本地化文案与提示控件，本轮不引入）；保存走的是 `updateWorldbookWith` 的「先读当前书 → 只覆盖该条目的三个字段」，因此该条目的其他字段以及其他条目的外部改动不会被丢。
 - **桥断连后持久化屏障返回成功（P2）**。`_bootstrapped = false` 把「从未启动」与「已启动但桥断了」合并成同一状态，`_barrier` 因此对后者直接返回 true。现在 `TavernBridgeState` 显式区分四种状态（idle/ready/lostBeforeStart/lost），只有 `lost` 使屏障失败并进入既有的显式放弃流程；从未挂载助手的普通聊天不受影响。
 - **GeckoView 缺少 `GeckoSession.PromptDelegate`（P2）**。GeckoView 只提供引擎，`<select>`（助手自带的世界书选择框就是一个）、`confirm()`、`prompt()`、`alert()`、`<input type=file>` 必须由嵌入方实现，否则控件能渲染、能点击、永不回话。新增 `TavernPromptDelegate`，接通 alert / button / text / choice（menu/single/multiple，`<optgroup>` 展平、分隔符与 disabled 项不计入）/ file（`ACTION_OPEN_DOCUMENT`，单选与多选、mime 过滤、以 `confirm(context, uris)` 回话）。一个提示只回答一次（GeckoView 对二次 confirm/dismiss 抛异常，且一次交互可能同时触发按钮与取消），`dispose()` 会关掉对话框并释放未回话的提示，文件选择结果按既有文档通道的模式经 `MainActivity.onActivityResult` 转发。
 
@@ -1197,3 +1203,7 @@ GEO-05 没有伪造关闭：DevTools 在嵌套 iframe 的同步 `confirm()` 未�
 `keepAlive=3` 变体 15/15 通过：被固定的消息离开窗口后仍物化。Chromium 对已拆卸 iframe 静默处理且仍向已拆卸 window 投递事件，与 Gecko 不同，因此 harness 主动合成 `pagehide`（并**异步**投递，模拟真实拆卸时序），并且不靠事件投递判断顺序，而是在拆卸瞬间统计该 window 上已注册的 `pagehide` 监听数（基线 2 个：fixture 自身的写入监听 + 宿主的 observer 清理）。
 
 **验证**：`dart format --output=none --set-exit-if-changed lib/ test/` 通过；`flutter analyze lib test` 无问题；`flutter test` 355 项全部通过（含新增 worker 4 项、容器退化形状 5 项与线性度 1 项）；Node 84 项通过；宿主浏览器 lifecycle harness 见上表。**未验证**：未重跑 APK，未在模拟器或真机采样；Gecko 的 `pagehide` 实际时序、回收/重建 iframe 的真实耗时、滚动与缩放的帧时间、HyperOS 表现均未取证，`keepMessageAlive()` 也未被任何真实前端卡调用过。已知残留风险：(a) 窗口外消息的高度仍是估算值，首次进入窗口时修正（依赖 Gecko 滚动锚定）；(b) 消息 iframe 的 DOM 状态（展开的 `details` 等）随回收丢失，除非该消息调用 `keepMessageAlive()`；脚本若在 `*_message_rendered` 之外访问窗口外消息的 DOM，只会看到占位面板，该事件在消息真正物化时触发，但纯滚动重挂载不再重复触发。
+
+### 2026-09-24：正则跨范围移动保留原始字段
+
+无指定类型的 `replaceTavernRegexes` 可以把规则从全局范围移到角色范围，或反向移动。旧转换只在目标范围按 ID 查原规则，导致移动后未暴露在公共 API 中的 `substituteRegex`、未知 placement 和导入扩展字段被默认值覆盖。现在目标范围无同 ID 规则时，从另一范围按 ID 继承这些原始字段；目标已有同 ID 规则时仍以目标记录为准。指定 `type` 的范围内替换不跨范围继承。

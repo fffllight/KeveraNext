@@ -2,7 +2,8 @@
 export function createStChat(bootstrap: any, variables: any, messagesApi: any, send: Function, lodash: any) {
   const rows = new Map<string, any>();
   const reject = () => { throw new Error('tavern_unsupported: direct chat structure or message edits'); };
-  const readOnly = (value: any) => new Proxy(value, { set: reject, deleteProperty: reject, defineProperty: reject });
+  const readOnly = (value: any) => new Proxy(value, { set: reject, deleteProperty: reject,
+    defineProperty: reject, setPrototypeOf: reject, preventExtensions: reject });
   function current(id: string) {
     variables.ensureReady();
     const message = bootstrap.messages.find((value: any) => value.id === id);
@@ -13,14 +14,15 @@ export function createStChat(bootstrap: any, variables: any, messagesApi: any, s
     if (rows.has(id)) return rows.get(id);
     const ids = () => current(id).swipe_ids;
     const data = () => {
-      const values = ids().map((variant: string) => variables.mutableMessageVariables(variant));
+      const variants = [...ids()];
+      const values = variants.map((variant: string) => variables.mutableMessageVariables(variant));
       if (values.every((value: any) => value === undefined)) return undefined;
       const array = new Array(values.length);
       for (let index = 0; index < values.length; index++) {
         Object.defineProperty(array, index, {
           enumerable: true,
-          get: () => variables.mutableMessageVariables(ids()[index]),
-          set: value => variables.replaceMutableMessageVariables(ids()[index], value),
+          get: () => variables.mutableMessageVariables(variants[index]),
+          set: value => variables.replaceMutableMessageVariables(variants[index], value),
         });
       }
       Object.seal(array);
@@ -45,13 +47,19 @@ export function createStChat(bootstrap: any, variables: any, messagesApi: any, s
       },
       get variables() { return data(); },
       set variables(values: any) {
-        if (!Array.isArray(values) || values.length !== ids().length ||
+        const variants = ids();
+        if (!Array.isArray(values) || values.length !== variants.length ||
             Array.from(values).some(value => !lodash.isPlainObject(value))) {
           throw new Error('tavern_unsupported: variables must contain one object per swipe');
         }
         // Validate the complete assignment before changing any projection.
-        const captured = lodash.cloneDeep(values);
-        ids().forEach((variant: string, index: number) => variables.replaceMutableMessageVariables(variant, captured[index]));
+        const captured = Array.from(values, value => {
+          const projection = JSON.parse(JSON.stringify(value));
+          if (!lodash.isPlainObject(projection)) throw new TypeError('tavern_variables_must_be_object');
+          return projection;
+        });
+        variants.forEach((variant: string) => variables.mutableMessageVariables(variant));
+        variants.forEach((variant: string, index: number) => variables.replaceMutableMessageVariables(variant, captured[index]));
       },
     };
     const projected = new Proxy(value, {
@@ -93,11 +101,17 @@ export function createStChat(bootstrap: any, variables: any, messagesApi: any, s
     for (const write of writes) {
       if (!active.has(write.id)) throw new Error('tavern_conflict: swipe left the transcript');
     }
+    const changesForCore = (forSize = false) => writes.map((write: any) => ({
+      active_id: active.get(write.id), write: write[forSize ? 'sizeCommand' : 'command'](),
+    }));
+    if (new TextEncoder().encode(JSON.stringify(changesForCore(true))).length > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
     writes.forEach((write: any) => write.apply());
     variables.enqueue(async () => {
       const saved = await send('saveChat', {
         epoch: bootstrap.epoch, expected_transcript: messagesApi.transcript(),
-        changes: writes.map((write: any) => ({ active_id: active.get(write.id), write: write.command() })),
+        changes: changesForCore(),
       });
       writes.forEach((write: any) => write.accept(saved[write.id]));
     });

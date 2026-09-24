@@ -1,4 +1,11 @@
 import { eventSource } from './host';
+
+function assertCorePayloadSize(value: any) {
+  if (new TextEncoder().encode(JSON.stringify(value)).length > 10 * 1024 * 1024) {
+    throw new Error('prompt_expansion_limit');
+  }
+}
+
 export function createMessages(snapshot: any, variables: any, send: (method: string, args: any) => Promise<any>, refresh: (indices: number[], mode: string) => Promise<void>, lodash: any) {
   const messages = snapshot.messages;
   let transcript = snapshot.transcript;
@@ -7,14 +14,21 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
     for (const key of Object.keys(options)) {
       if (!['role', 'hide_state', 'include_swipes'].includes(key)) throw new Error(`tavern_unsupported: getChatMessages.${key}`);
     }
+    if ((options.role !== undefined && !['all', 'user', 'assistant', 'system'].includes(options.role)) ||
+        (options.hide_state !== undefined && !['all', 'hidden', 'unhidden'].includes(options.hide_state)) ||
+        (options.include_swipes !== undefined && typeof options.include_swipes !== 'boolean')) {
+      throw new Error('tavern_invalid_message_query');
+    }
     const expression = String(range).replaceAll('{{lastMessageId}}', String(messages.length - 1));
     if (expression.includes('{{')) throw new Error('tavern_unsupported: message range macro');
     const matched = /^(-?\d+)(?:-(-?\d+))?$/.exec(expression);
     if (!matched || !messages.length) return [];
-    const clamp = (value: number) => Math.max(0, Math.min(messages.length - 1, value < 0 ? messages.length + value : value));
-    const ends = [clamp(Number(matched[1])), clamp(Number(matched[2] ?? matched[1]))].sort((a,b) => a-b);
+    const normalize = (value: number) => value < 0 ? messages.length + value : value;
+    const ends = [normalize(Number(matched[1])), normalize(Number(matched[2] ?? matched[1]))].sort((a,b) => a-b);
+    const first = Math.max(0, ends[0]);
+    const last = Math.min(messages.length - 1, ends[1]);
     const output = [];
-    for (let index = ends[0]; index <= ends[1]; index++) {
+    for (let index = first; index <= last; index++) {
       const message = messages[index];
       if (options.role && options.role !== 'all' && options.role !== message.role) continue;
       if (options.hide_state && options.hide_state !== 'all' && (options.hide_state === 'hidden') !== message.is_hidden) continue;
@@ -29,19 +43,25 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
     }
     return lodash.cloneDeep(output);
   }
-  async function setChatMessages(changes: any[], { refresh: mode = 'affected' }: any = {}) {
+  async function setChatMessages(changes: any[], options: any = {}) {
     variables.ensureReady();
+    for (const key of Object.keys(options)) {
+      if (key !== 'refresh') throw new Error(`tavern_unsupported: setChatMessages.${key}`);
+    }
+    const { refresh: mode = 'affected' } = options;
     if (!Array.isArray(changes) || !['none', 'affected', 'all'].includes(mode)) throw new Error('tavern_unsupported: setChatMessages options');
     const merged = new Map<number, any>();
     for (const change of changes) {
-      if (!change || !Number.isInteger(change.message_id)) throw new TypeError('tavern_message_out_of_range');
+      const messageId = change?.message_id;
+      if (!Number.isInteger(messageId)) throw new TypeError('tavern_message_out_of_range');
       for (const key of Object.keys(change)) {
         if (!['message_id', 'message', 'data', 'swipes_data'].includes(key)) throw new Error(`tavern_unsupported: setChatMessages.${key}`);
       }
-      const index = change.message_id < 0 ? messages.length + change.message_id : change.message_id;
+      const index = messageId < 0 ? messages.length + messageId : messageId;
       if (index < 0 || index >= messages.length) continue; // Upstream ignores absent targets.
-      if (change.message !== undefined && typeof change.message !== 'string') throw new TypeError('tavern_message_must_be_string');
-      merged.set(index, { ...merged.get(index), ...change });
+      const captured = { ...merged.get(index), ...change, message_id: messageId };
+      if (captured.message !== undefined && typeof captured.message !== 'string') throw new TypeError('tavern_message_must_be_string');
+      merged.set(index, captured);
     }
     // Validate every variable object before any local change; persist the batch atomically.
     const prepared = [...merged].sort(([a], [b]) => a-b).map(([index, change]) => {
@@ -54,9 +74,17 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
       return {
         index, message, text: change.message,
         write: change.data !== undefined ? variables.prepareWrite(change.data, { type: 'message', message_id: index }) : undefined,
-        swipes: swiped ? message.swipe_ids.map((id: string, i: number) => ({id, write:variables.prepareMessageWrite(id, change.swipes_data[i] ?? {})})) : [],
+        swipes: swiped ? message.swipe_ids.map((id: string, i: number) => ({id, write:variables.prepareMessageWrite(id, change.swipes_data[i])})) : [],
       };
     });
+    const changesForCore = (forSize = false) => prepared.map(item => ({
+      id: item.message.id, text: item.text,
+      variables: item.write?.[forSize ? 'sizeCommand' : 'command'](),
+      swipe_variables:item.swipes.length ? item.swipes.map((swipe: any) => swipe.write[forSize ? 'sizeCommand' : 'command']()) : undefined,
+    }));
+    // Core caps the serialized batch. Check before the optimistic message and
+    // variable writes; a rejected queued request would block later writes.
+    assertCorePayloadSize(changesForCore(true));
     for (const item of prepared) {
       if (item.text !== undefined) item.message.text = item.text;
       item.write?.apply();
@@ -65,8 +93,7 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
     await variables.enqueue(async () => {
       const result = await send('setMessages', {
         epoch: snapshot.epoch, expected_transcript: transcript,
-        changes: prepared.map(item => ({ id: item.message.id, text: item.text, variables: item.write?.command(),
-          swipe_variables:item.swipes.length ? item.swipes.map((swipe: any) => swipe.write.command()) : undefined })),
+        changes: changesForCore(),
       });
       transcript = result.transcript;
       for (const item of prepared) {
@@ -74,7 +101,7 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
         for (const swipe of item.swipes) swipe.write.accept(result.updated_variables[swipe.id]);
       }
     });
-    await refresh(prepared.map(item => item.index), mode);
+    await refresh(prepared.filter(item => messages[item.index]?.id === item.message.id).map(item => item.index), mode);
   }
   async function createChatMessages(creating: any[], options: any = {}) {
     variables.ensureReady();
@@ -82,7 +109,9 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
     for (const key of Object.keys(options)) {
       if (!['refresh', 'insert_at', 'insert_before'].includes(key)) throw new Error(`tavern_unsupported: createChatMessages.${key}`);
     }
-    if ((insert_at ?? insert_before) !== 'end') throw new Error('tavern_unsupported: createChatMessages insertion position');
+    if ((insert_at !== undefined && insert_at !== 'end') || insert_before !== 'end') {
+      throw new Error('tavern_unsupported: createChatMessages insertion position');
+    }
     if (!Array.isArray(creating) || !['none', 'affected', 'all'].includes(mode)) throw new TypeError('tavern_invalid_message_creation');
     const captured = creating.map(item => {
       if (!item || !['user', 'assistant', 'system'].includes(item.role) || typeof item.message !== 'string') throw new TypeError('tavern_invalid_message_creation');
@@ -90,25 +119,41 @@ export function createMessages(snapshot: any, variables: any, send: (method: str
         if (!['role', 'message', 'data', 'is_hidden'].includes(key)) throw new Error(`tavern_unsupported: createChatMessages.${key}`);
       }
       if (item.is_hidden !== undefined && item.is_hidden !== false) throw new Error('tavern_unsupported: hidden messages');
-      if (item.data !== undefined && !lodash.isPlainObject(item.data)) throw new TypeError('tavern_variables_must_be_object');
-      return JSON.parse(JSON.stringify({ role: item.role, message: item.message, data: item.data }));
+      const data = item.data;
+      if (data !== undefined && !lodash.isPlainObject(data)) throw new TypeError('tavern_variables_must_be_object');
+      const projected = JSON.parse(JSON.stringify({ role: item.role, message: item.message, data }));
+      if (!['user', 'assistant', 'system'].includes(projected.role) || typeof projected.message !== 'string') {
+        throw new TypeError('tavern_invalid_message_creation');
+      }
+      if (data !== undefined && !lodash.isPlainObject(projected.data)) throw new TypeError('tavern_variables_must_be_object');
+      return projected;
     });
+    assertCorePayloadSize(captured);
     let first = 0;
+    let createdIds: string[] = [];
     await variables.enqueue(async () => {
       const saved = await send('createMessages', { epoch: snapshot.epoch, expected_transcript: transcript, messages: captured });
       first = messages.length;
+      createdIds = saved.messages.map((message: any) => message.id);
       // Merge only new UUIDs: a receipt must not overwrite later optimistic writes
       // to existing message/chat variables or text.
       variables.appendSnapshots(saved.variables);
       messages.push(...saved.messages);
       transcript = saved.transcript;
     });
-    const indices = captured.map((_: any, index: number) => first + index);
+    const indices = createdIds.map((_, index: number) => first + index);
     if (mode === 'affected') {
-      await Promise.all(indices.map(async (index: number) => {
+      for (const [offset, originalIndex] of indices.entries()) {
+        const id = createdIds[offset];
+        const currentIndex = () => messages[originalIndex]?.id === id ? originalIndex :
+          messages.findIndex((message: any) => message.id === id);
+        let index = currentIndex();
+        if (index < 0) continue;
         await eventSource.emit(messages[index].role === 'user' ? 'message_sent' : 'message_received', index, 'extension');
+        index = currentIndex();
+        if (index < 0) continue;
         await refresh([index], 'affected');
-      }));
+      }
     } else {
       await refresh(indices, mode);
     }

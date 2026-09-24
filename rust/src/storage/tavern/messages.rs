@@ -167,14 +167,29 @@ fn chat_snapshot(
     }
     let mut scripts = serde_json::Map::new();
     let mut regexes = serde_json::Map::new();
+    let mut script_ids = HashSet::new();
     for scope in ["global", "preset", "character"] {
         if scope == "character" && character_id.is_none() {
             continue;
         }
-        scripts.insert(
-            scope.into(),
-            super::scripts::snapshot(connection, conversation_id, scope, epoch)?,
-        );
+        let script_snapshot = super::scripts::snapshot(connection, conversation_id, scope, epoch)?;
+        let trees = script_snapshot["trees"]
+            .as_array()
+            .ok_or_else(|| CoreError::storage("Invalid script trees"))?;
+        for tree in trees {
+            let children = tree["scripts"].as_array();
+            for item in std::iter::once(tree).chain(children.into_iter().flatten()) {
+                let id = item["id"]
+                    .as_str()
+                    .ok_or_else(|| CoreError::storage("Invalid script identity"))?;
+                if !script_ids.insert(id.to_owned()) {
+                    return Err(CoreError::tavern_conflict(
+                        "Script identity collides across scopes",
+                    ));
+                }
+            }
+        }
+        scripts.insert(scope.into(), script_snapshot);
         regexes.insert(
             scope.into(),
             super::regexes::snapshot(connection, conversation_id, scope, epoch)?,
@@ -192,15 +207,21 @@ fn chat_snapshot(
         .map(|raw| {
             let raw: Value = serde_json::from_str(&raw)
                 .map_err(|_| CoreError::storage("Invalid stored character card"))?;
-            let data = raw.get("data")
-                    .filter(|data| data.is_object())
-                    .unwrap_or(&raw);
-            Ok::<_, CoreError>(json!({"depth_prompt":data.pointer("/extensions/depth_prompt"), "creator_notes":data.get("creator_notes"),
-                "character_version":data.get("character_version"),
-                "greetings":{"first_mes":data.get("first_mes"), "alternate_greetings":data.get("alternate_greetings")}}))
+            let data = crate::card::parse::card_fields(&raw);
+            Ok::<_, CoreError>(
+                json!({"depth_prompt":data.pointer("/extensions/depth_prompt"),
+                "character_version":data.get("character_version")}),
+            )
         })
         .transpose()?;
     let card_runtime = card_runtime.unwrap_or(Value::Null);
+    let creator_notes = configuration
+        .card
+        .as_ref()
+        .map(|card| card.creator_notes.clone());
+    let greetings = configuration.card.as_ref().map(
+        |card| json!({"first_mes":card.first_mes,"alternate_greetings":card.alternate_greetings}),
+    );
     let send_if_empty = configuration
         .interop
         .as_ref()
@@ -228,7 +249,7 @@ fn chat_snapshot(
     });
     let worldbooks = super::worldbooks::snapshot(connection, conversation_id)?;
     Ok(
-        json!({"conversation_id": conversation_id, "epoch": epoch, "transcript": fingerprint(&messages)?, "variables": variables, "messages": output, "scripts": scripts, "regexes": regexes, "macro_environment": macro_environment, "send_if_empty": send_if_empty, "depth_prompt": card_runtime["depth_prompt"], "creator_notes":card_runtime["creator_notes"], "character_version":card_runtime["character_version"], "greetings":card_runtime["greetings"], "worldbooks":worldbooks, "host_settings":super::host_settings::snapshot(connection)?}),
+        json!({"conversation_id": conversation_id, "epoch": epoch, "transcript": fingerprint(&messages)?, "variables": variables, "messages": output, "scripts": scripts, "regexes": regexes, "macro_environment": macro_environment, "send_if_empty": send_if_empty, "depth_prompt": card_runtime["depth_prompt"], "creator_notes":creator_notes, "character_version":card_runtime["character_version"], "greetings":greetings, "worldbooks":worldbooks, "host_settings":super::host_settings::snapshot(connection)?}),
     )
 }
 

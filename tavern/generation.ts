@@ -5,9 +5,10 @@ export const builtin_prompt_default_order = [
   'world_info_before', 'persona_description', 'char_description', 'char_personality',
   'scenario', 'world_info_after', 'dialogue_examples', 'chat_history', 'user_input',
 ];
+let nextRunId = 0;
 type Entry = {
-  id: string; text: string; stream: boolean; silence: boolean; stopped: boolean;
-  coreAccepted: boolean; gate?: HistoryGate;
+  id: string; runId: string; text: string; stream: boolean; silence: boolean; stopped: boolean;
+  coreRequested: boolean; coreAccepted: boolean; cancelSent: boolean; gate?: HistoryGate;
   resolve: (text: string) => void; reject: (error: Error) => void;
   finalText?: string;
 };
@@ -20,6 +21,7 @@ export function createGenerations(
   prepareOutput: (text: string, delta: string, final: boolean) => any,
 ) {
   const active = new Map<string, Entry>();
+  let disconnectedError: Error | undefined;
   const completePrompt = createPromptHook(send, flush, epoch);
   // A generation ends when its terminal event arrives, which can happen while
   // its history preparation is still suspended in an awaited listener. The gate
@@ -32,13 +34,17 @@ export function createGenerations(
     closeHistoryGate(entry.gate);
   }
   function cancel(entry: Entry) {
-    send('stopGeneration', { generation_id: entry.id }).catch(report);
+    if (entry.cancelSent) return;
+    entry.cancelSent = true;
+    send('stopGeneration', { generation_id: entry.id, run_id: entry.runId }).catch(report);
   }
   function stopGenerationById(id: string) {
     const entry = active.get(id);
     if (!entry || entry.stopped) return false;
     entry.stopped = true;
-    if (entry.coreAccepted) cancel(entry);
+    entry.reject(new Error('generation_cancelled'));
+    if (!entry.coreRequested) end(entry);
+    else if (entry.coreAccepted) cancel(entry);
     void eventSource.emit('generation_stopped', id);
     return true;
   }
@@ -50,7 +56,7 @@ export function createGenerations(
     if (active.get(entry.id) !== entry) return;
     end(entry);
     if (!entry.stopped) send('output', {epoch, command:{operation:'fail', generation_id:entry.id,
-      unsupported:error.message.startsWith('tavern_unsupported')}}).catch(report);
+      run_id:entry.runId, unsupported:error.message.startsWith('tavern_unsupported')}}).catch(report);
     entry.reject(entry.stopped ? new Error('generation_cancelled') : error);
   }
   function publishOutput(entry: Entry, delta: string, final: boolean) {
@@ -59,10 +65,13 @@ export function createGenerations(
     if (result.error) return result.committed;
     if (final) entry.finalText = result.final_text;
     void eventSource.emit('js_stream_token_received_fully', entry.text, entry.id);
-    void eventSource.emit('js_stream_token_received_incrementally', result.incremental, entry.id);
+    if (!entry.stopped && active.get(entry.id) === entry) {
+      void eventSource.emit('js_stream_token_received_incrementally', result.incremental, entry.id);
+    }
     return result.committed;
   }
   async function generate(options: any = {}, raw = false): Promise<string> {
+    if (disconnectedError) throw disconnectedError;
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
       throw new Error('tavern_unsupported: generate options');
     }
@@ -108,24 +117,34 @@ export function createGenerations(
     if (typeof id !== 'string' || !id || active.has(id)) throw new Error('tavern_generation_id_conflict');
     return new Promise((resolve, reject) => {
       const entry: Entry = {
-        id, text: '', stream: options.should_stream ?? false,
-        silence: options.should_silence ?? false, stopped: false, coreAccepted: false, resolve, reject,
+        id, runId: `${epoch}:${++nextRunId}:${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`,
+        text: '', stream: options.should_stream ?? false,
+        silence: options.should_silence ?? false, stopped: false, coreRequested: false, coreAccepted: false, cancelSent: false, resolve, reject,
       };
       active.set(id, entry);
       (async () => {
         try {
           const prepared = await prepareInput(input);
+          if (disconnectedError) throw disconnectedError;
           await flush();
+          if (disconnectedError) throw disconnectedError;
           if (entry.stopped) throw new Error('generation_cancelled');
           await eventSource.emit('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
+          if (disconnectedError) throw disconnectedError;
           await flush();
+          if (disconnectedError) throw disconnectedError;
           if (entry.stopped) throw new Error('generation_cancelled');
-          const dispatch = (history_plan?: any) => send('generate', {
-            epoch, generation_id: id, user_input: prepared, should_silence: entry.silence, prompt_hook: true, input_prepared: true, preparation,
-            output_hook: entry.stream,
-            ...(raw ? { ordered_prompts: order } : {}),
-            ...(history_plan ? { history_plan } : {}),
-          });
+          const dispatch = (history_plan?: any) => {
+            if (disconnectedError) return Promise.reject(disconnectedError);
+            if (entry.stopped || active.get(id) !== entry) return Promise.reject(new Error('generation_cancelled'));
+            entry.coreRequested = true;
+            return send('generate', {
+              epoch, generation_id: id, run_id: entry.runId, user_input: prepared, should_silence: entry.silence, prompt_hook: true, input_prepared: true, preparation,
+              output_hook: entry.stream,
+              ...(raw ? { ordered_prompts: order } : {}),
+              ...(history_plan ? { history_plan } : {}),
+            });
+          };
           entry.gate = openHistoryGate();
           try {
             await prepareHistory(prepared, order, () => entry.stopped, dispatch, preparation);
@@ -134,7 +153,7 @@ export function createGenerations(
             // WORLD_INFO_ACTIVATED listeners of this preparation are all done.
             closeHistoryGate(entry.gate);
           }
-          if (!entry.coreAccepted) {
+          if (active.get(id) === entry && !entry.coreAccepted) {
             entry.coreAccepted = true;
             if (entry.stopped) cancel(entry);
           }
@@ -170,8 +189,8 @@ export function createGenerations(
         break;
       case 'started':
         entry.coreAccepted = true;
+        if (entry.stopped) { cancel(entry); return; }
         void eventSource.emit('js_generation_started', entry.id);
-        if (entry.stopped) cancel(entry);
         break;
       case 'delta':
         if (entry.stopped) return;
@@ -220,6 +239,7 @@ export function createGenerations(
     api: { generate: (options?: any) => generate(options), generateRaw: (options?: any) => generate(options, true),
       stopGenerationById, stopAllGeneration }, onEvent,
     disconnect(error: Error) {
+      disconnectedError = error;
       for (const entry of active.values()) {
         closeHistoryGate(entry.gate);
         entry.reject(error);

@@ -898,6 +898,7 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
     required String conversationId,
     required String generationId,
+    required String runId,
   });
 
   Future<List<GenerationSnapshot>>
@@ -6856,6 +6857,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required KeveraCore that,
     required String conversationId,
     required String generationId,
+    required String runId,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -6867,6 +6869,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_String(conversationId, serializer);
           sse_encode_String(generationId, serializer);
+          sse_encode_String(runId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -6879,7 +6882,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_core_error,
         ),
         constMeta: kCrateApiCoreKeveraCoreStopTavernGenerationConstMeta,
-        argValues: [that, conversationId, generationId],
+        argValues: [that, conversationId, generationId, runId],
         apiImpl: this,
       ),
     );
@@ -6888,7 +6891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiCoreKeveraCoreStopTavernGenerationConstMeta =>
       const TaskConstMeta(
         debugName: "KeveraCore_stop_tavern_generation",
-        argNames: ["that", "conversationId", "generationId"],
+        argNames: ["that", "conversationId", "generationId", "runId"],
       );
 
   @override
@@ -16933,10 +16936,12 @@ class KeveraCoreImpl extends RustOpaque implements KeveraCore {
   Future<bool> stopTavernGeneration({
     required String conversationId,
     required String generationId,
+    required String runId,
   }) => RustLib.instance.api.crateApiCoreKeveraCoreStopTavernGeneration(
     that: this,
     conversationId: conversationId,
     generationId: generationId,
+    runId: runId,
   );
 
   Future<List<GenerationSnapshot>> takeCompletedGenerations() => RustLib

@@ -6,7 +6,9 @@
 // values into the objects that are already published, and an unchanged revision
 // — the ordinary case, since this host acknowledges its own writes — is a no-op.
 function isPlainObject(value: any): boolean {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
+  if (!value || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
 }
 
 function adopt(target: any, source: any): any {
@@ -27,7 +29,11 @@ function adopt(target: any, source: any): any {
   if (isPlainObject(target) && isPlainObject(source)) {
     for (const key of Object.keys(target)) if (!Object.hasOwn(source, key)) delete target[key];
     for (const [key, value] of Object.entries(source)) {
-      target[key] = Object.hasOwn(target, key) ? adopt(target[key], value) : adopt(undefined, value);
+      const adopted = Object.hasOwn(target, key) ? adopt(target[key], value) : adopt(undefined, value);
+      if (key === '__proto__') Object.defineProperty(target, key, {
+        value: adopted, enumerable: true, configurable: true, writable: true,
+      });
+      else target[key] = adopted;
     }
     return target;
   }
@@ -48,6 +54,12 @@ export function createStHost(bootstrap: any, variables: any, send: Function, rep
     timer = undefined;
     if (!dirty) return;
     const settings_json = JSON.stringify(settings);
+    if (new TextEncoder().encode(settings_json).length > 10 * 1024 * 1024) {
+      throw new Error('prompt_expansion_limit');
+    }
+    // Scripts retain nested settings objects; reflect JSON's normalization in
+    // those objects before the save, just as variable writes do.
+    adopt(settings, JSON.parse(settings_json));
     dirty = false;
     variables.enqueue(async () => {
       const saved = await send('replaceHostSettings', {
