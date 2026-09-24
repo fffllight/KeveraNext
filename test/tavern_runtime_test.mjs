@@ -2602,6 +2602,43 @@ test('changed snapshot refresh keeps held ST chat variable references connected 
   assert.equal(JSON.parse(calls[0].changes[0].write.variables_json).nested.level, 9);
 });
 
+test('saveChat keeps held swipe variable references connected to later saves', async () => {
+  const { createRequire } = await import('node:module');
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const version = { owner: 'message:m', scope: { type: 'message', message_id: 'm' }, revision: 'r0', epoch: 'e' };
+  const snapshot = { epoch: 'e', messages: [{ id: 'm', swipe_ids: ['m'] }], variables: {
+    'message:m': { version, variables_json: '{"nested":{"level":1}}' },
+  } };
+  const calls = [];
+  const send = async (method, args) => {
+    calls.push({ method, args: structuredClone(args) });
+    const saved = { version: { ...version, revision: `r${calls.length}` } };
+    return method === 'replaceVariables' ? saved : { m: saved };
+  };
+  const vars = globalThis.createTavernVariables(snapshot.variables, snapshot.messages, send, assert.fail, lodash);
+  const chat = runtime().createStChat(snapshot, vars, { transcript: () => 't' }, send, lodash);
+  const held = chat.chat[0].variables[0];
+  const nested = held.nested;
+  nested.level = 2;
+  await chat.saveChat();
+  assert.equal(chat.chat[0].variables[0], held);
+  assert.equal(held.nested, nested);
+  nested.level = 3;
+  await chat.saveChat();
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.parse(calls[1].args.changes[0].write.variables_json).nested.level, 3);
+  vars.api.replaceVariables({ nested: { level: 4 } }, { type: 'message', message_id: 0 });
+  await vars.flush();
+  assert.equal(chat.chat[0].variables[0], held);
+  assert.equal(held.nested, nested);
+  assert.equal(nested.level, 4);
+  nested.level = 5;
+  await chat.saveChat();
+  assert.equal(calls.length, 4);
+  assert.equal(JSON.parse(calls[3].args.changes[0].write.variables_json).nested.level, 5);
+});
+
 test('a held ST chat swipe variable array keeps the swipe identities it exposed', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');

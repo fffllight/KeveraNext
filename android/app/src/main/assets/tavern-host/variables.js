@@ -82,7 +82,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
     const projection = JSON.parse(variables_json);
     if (!lodash.isPlainObject(projection)) throw new TypeError('tavern_variables_must_be_object');
     return {
-      apply: () => { target.value = projection; target.initialized = true; target.queuedJson = variables_json; target.queuedInitialized = true; },
+      apply: () => { target.value = adoptJson(target.value, projection); target.initialized = true; target.queuedJson = variables_json; target.queuedInitialized = true; },
       command: () => ({ expected: target.version, variables_json }),
       sizeCommand: () => sizeCommand(target, variables_json),
       accept: saved => { target.version = saved.version; },
@@ -239,7 +239,7 @@ globalThis.createTavernVariables = function(snapshots, messages, send, reportErr
         if (!lodash.isPlainObject(projection)) throw new TypeError('tavern_variables_must_be_object');
         writes.push({
           id: key.slice('message:'.length),
-          apply: () => { target.value = projection; target.queuedJson = variables_json; target.queuedInitialized = target.initialized; },
+          apply: () => { target.value = adoptJson(target.value, projection); target.queuedJson = variables_json; target.queuedInitialized = target.initialized; },
           command: () => ({ expected: target.version, variables_json }),
           sizeCommand: () => sizeCommand(target, variables_json),
           accept: saved => { target.version = saved.version; },
