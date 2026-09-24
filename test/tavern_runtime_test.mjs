@@ -2121,6 +2121,25 @@ test('host settings debounce flushes before generation and preserves edits durin
   assert.equal(settings.mvu_settings.value, 4);
 });
 
+test('host settings reads the JSON value actually persisted after a save', async () => {
+  await import('../android/app/src/main/assets/tavern-host/variables.js');
+  const queue = globalThis.createTavernVariables({}, [], assert.fail, assert.fail, {});
+  let submitted;
+  const host = runtime().createStHost({ epoch: 'e', host_settings: { revision: '', settings: {} } },
+    queue, async (_method, args) => { submitted = JSON.parse(args.settings_json); return { revision: 'r1' }; }, assert.fail);
+  const settings = host.context.extensionSettings;
+  settings.mvu_settings = { limit: Infinity, optional: undefined };
+  const held = settings.mvu_settings;
+  host.context.saveSettingsDebounced();
+  await queue.flush();
+  assert.deepEqual(submitted, { mvu_settings: { limit: null } });
+  assert.equal(settings.mvu_settings, held);
+  assert.equal(held.limit, null);
+  assert.equal(Object.hasOwn(held, 'optional'), false);
+  host.replaceSnapshot({ revision: 'r1', settings: submitted });
+  assert.equal(held.limit, null);
+});
+
 test('failed host settings persistence rejects the shared barrier', async () => {
   await import('../android/app/src/main/assets/tavern-host/variables.js');
   const errors = [];

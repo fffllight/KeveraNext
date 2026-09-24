@@ -31005,6 +31005,7 @@ ${module}
       if (new TextEncoder().encode(settings_json).length > 10 * 1024 * 1024) {
         throw new Error("prompt_expansion_limit");
       }
+      adopt(settings, JSON.parse(settings_json));
       dirty = false;
       variables.enqueue(async () => {
         const saved = await send("replaceHostSettings", {

@@ -55,6 +55,9 @@ export function createStHost(bootstrap: any, variables: any, send: Function, rep
     if (new TextEncoder().encode(settings_json).length > 10 * 1024 * 1024) {
       throw new Error('prompt_expansion_limit');
     }
+    // Scripts retain nested settings objects; reflect JSON's normalization in
+    // those objects before the save, just as variable writes do.
+    adopt(settings, JSON.parse(settings_json));
     dirty = false;
     variables.enqueue(async () => {
       const saved = await send('replaceHostSettings', {
