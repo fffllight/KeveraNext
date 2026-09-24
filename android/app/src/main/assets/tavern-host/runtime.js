@@ -29787,10 +29787,11 @@ ${end.comment}` : end.comment;
       registrations.splice(index, 1);
       if (!registrations.length) owned.delete(regex.source);
       registration.unregister();
+      this.removeEventListener("pagehide", unregister);
     };
     registrations.push(unregister);
     owned.set(regex.source, registrations);
-    $(this).on("pagehide", unregister);
+    this.addEventListener("pagehide", unregister);
     return { unregister };
   }
   function _unregisterMacroLike(regex) {

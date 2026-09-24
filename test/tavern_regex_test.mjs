@@ -492,6 +492,26 @@ test('explicit macro unregistration only removes the calling frame registration'
   assert.equal(format(), '{{owned}}');
 });
 
+test('manual macro unregistration releases its pagehide listener', () => {
+  const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
+  const runtime = loadRuntime();
+  const listeners = new Set();
+  runtime.initializeRegexes({ epoch: 'e', messages: [], regexes: {} },
+    { ensureReady() {} }, assert.fail, plain, () => {}, lodash, () => {});
+  const frame = new EventTarget();
+  const add = frame.addEventListener.bind(frame);
+  const remove = frame.removeEventListener.bind(frame);
+  frame.addEventListener = (event, listener) => { assert.equal(event, 'pagehide'); listeners.add(listener); add(event, listener); };
+  frame.removeEventListener = (event, listener) => { listeners.delete(listener); remove(event, listener); };
+  const api = runtime.bindMacroLike(frame);
+  for (let index = 0; index < 3; index++) {
+    const registration = api.registerMacroLike(/\{\{temporary\}\}/g, () => 'value');
+    assert.equal(listeners.size, 1);
+    registration.unregister();
+    assert.equal(listeners.size, 0);
+  }
+});
+
 test('sticky custom macros format the same text on repeated reads', () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
   const runtime = loadRuntime();
