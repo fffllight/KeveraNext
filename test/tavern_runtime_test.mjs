@@ -105,6 +105,25 @@ test('fixed native bridge carries heterogeneous JSON arrays as strings in both d
   assert.deepEqual(JSON.parse(JSON.stringify(response.payload)), { id: 'r', result: payload.args.data });
 });
 
+test('malformed native bridge output notifies the host without a disconnect callback', () => {
+  const posted = []; let receive; let onDisconnect; let disconnects = 0;
+  const window = { addEventListener: () => {}, postMessage: value => posted.push(value) };
+  const port = {
+    postMessage: assert.fail,
+    onMessage: { addListener: fn => { receive = fn; } },
+    onDisconnect: { addListener: fn => { onDisconnect = fn; } },
+    disconnect: () => { disconnects++; },
+  };
+  runInNewContext(readFileSync(new URL('../android/app/src/main/assets/tavern-bridge/bridge.js', import.meta.url), 'utf8'), {
+    window, browser: { runtime: { connectNative: () => port } },
+  });
+  receive({ json: '{' });
+  assert.equal(disconnects, 1);
+  assert.deepEqual(posted.map(value => value.channel), ['kevera-disconnected']);
+  onDisconnect();
+  assert.deepEqual(posted.map(value => value.channel), ['kevera-disconnected']);
+});
+
 test('upstream script API shares persisted trees, scoped buttons and script data', async () => {
   const { createRequire } = await import('node:module');
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
