@@ -2283,6 +2283,43 @@ async fn stale_output_failure_cannot_cancel_a_new_run_with_the_same_generation_i
 }
 
 #[test]
+fn output_budget_macro_uses_the_same_host_projection_as_core() {
+    let (_dir, core, conv) = core();
+    core.configure_prompt_budget(Some(4096), Some(256)).unwrap();
+    let epoch = core.tavern_epoch().unwrap();
+    let snapshot = core.storage.load_tavern_snapshot(&conv, &epoch).unwrap();
+    let mut change = snapshot["regexes"]["global"].clone();
+    change.as_object_mut().unwrap().remove("epoch");
+    change["rules"] = json!([{
+        "id":"budget", "findRegex":"/TOKEN/g", "replaceString":"{{maxContext}}",
+        "placement":[2], "trimStrings":[], "substituteRegex":0,
+    }]);
+    core.storage
+        .replace_tavern_regexes(
+            &conv,
+            serde_json::from_value(json!([change])).unwrap(),
+            &epoch,
+        )
+        .unwrap();
+    let snapshot = core.load_tavern_macro_snapshot(&conv, &epoch).unwrap();
+    let result = crate::prompt::tavern_input::evaluate(
+        &snapshot,
+        json!({"text":"TOKEN","delta":"TOKEN","is_final":false}),
+        "prepareOutput",
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(result["incremental"], "4096");
+    let plan = json!({"operation":"prepare","plan":{
+        "text":"TOKEN","delta":"TOKEN","is_final":false,
+        "expected":[snapshot["variables"]["global"]["version"],snapshot["variables"]["chat"]["version"]],
+        "result":result,
+    }});
+    core.tavern_output_command(&conv, &epoch, &plan.to_string())
+        .unwrap();
+}
+
+#[test]
 fn output_cleanup_exception_preserves_earlier_regex_effects_in_core_storage() {
     let (dir, core, conv) = core();
     let epoch = core.tavern_epoch().unwrap();

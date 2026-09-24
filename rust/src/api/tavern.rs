@@ -348,8 +348,7 @@ impl KeveraCore {
             .ok_or_else(CoreError::conversation_busy)?;
         Ok(self
             .inner
-            .storage
-            .load_tavern_snapshot(&conversation_id, &self.inner.tavern_epoch()?)?
+            .load_tavern_macro_snapshot(&conversation_id, &self.inner.tavern_epoch()?)?
             .to_string())
     }
 

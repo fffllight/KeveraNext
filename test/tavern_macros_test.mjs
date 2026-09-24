@@ -102,7 +102,8 @@ function host() {
 
 test('macro API synchronously shares helper variables and flushes captured writes before generation', async () => {
   const lodash = createRequire(import.meta.url)('../android/app/src/main/assets/tavern-host/lodash.min.js');
-  const snapshot = { macro_environment: { user: 'Reader', char: 'Character' }, messages: [
+  const snapshot = { macro_environment: { user: 'Reader', char: 'Character' },
+    host_budget: { max_prompt: 3840, max_context: 4096, max_response: 256 }, messages: [
     { id: 'u', text: 'Input', role: 'user', swipes: ['Input'], swipe_id: 0 },
     { id: 'a', text: 'Reply', role: 'assistant', swipes: ['Reply', 'Another'], swipe_id: 0 },
   ] };
@@ -116,6 +117,7 @@ test('macro API synchronously shares helper variables and flushes captured write
     { variables_json: '{}', version: { scope, owner: scope, revision: 'r0', epoch: 'e' } },
   ])), snapshot.messages, send, assert.fail, lodash);
   const api = host().createMacros(snapshot, queue, send).api;
+  assert.equal(api.substitudeMacros('{{maxPrompt}}/{{maxContext}}/{{maxResponse}}'), '3840/4096/256');
   assert.equal(api.substitudeMacros('{{user}}→{{char}}: {{incvar::count}}/{{getvar::count}}'), 'Reader→Character: 1/1');
   assert.equal(queue.api.getVariables().count, 1);
   assert.equal(api.substitudeMacros('{{incvar::count}}/{{lastMessage}}/{{currentSwipeId}}/{{lastSwipeId}}'), '2/Reply/1/2');

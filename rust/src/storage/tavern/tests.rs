@@ -2,6 +2,44 @@ use super::*;
 use crate::{api::core::KeveraCore, domain::GenerationStatus};
 
 #[test]
+fn tavern_host_snapshot_projects_the_active_prompt_budget() {
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let core = KeveraCore::open(directory.path().to_str().unwrap().into(), false).unwrap();
+    let chat = core.create_conversation("Budget".into(), None).unwrap();
+    let snapshot = |core: &KeveraCore| -> Value {
+        serde_json::from_str(&core.load_tavern_snapshot(chat.id.clone()).unwrap()).unwrap()
+    };
+    assert_eq!(snapshot(&core)["host_budget"], Value::Null);
+
+    core.inner
+        .configure_prompt_budget(Some(4096), Some(256))
+        .unwrap();
+    assert_eq!(
+        snapshot(&core)["host_budget"],
+        json!({
+            "max_prompt": 3840,
+            "max_context": 4096,
+            "max_response": 256,
+        })
+    );
+    let input = core
+        .inner
+        .prepare_tavern_input(
+            &chat.id,
+            &core.inner.tavern_epoch().unwrap(),
+            "{{maxContext}}",
+            None,
+        )
+        .unwrap();
+    assert_eq!(input["user_input"], "4096");
+
+    core.inner.configure_prompt_budget(None, None).unwrap();
+    assert_eq!(snapshot(&core)["host_budget"], Value::Null);
+}
+
+#[test]
 fn tavern_snapshot_uses_edited_character_greetings() {
     use serde_json::{Value, json};
 

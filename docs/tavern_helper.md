@@ -942,7 +942,9 @@ JS ok: error=String("tavern_unsupported")
 
 - `{{chardepthprompt}}`、`{{creatornotes}}`、`{{charversion}}`/`{{char_version}}`、`{{greeting}}`/`{{charfirstmessage}}`（含 `::N` 索引：0 = `first_mes`，N ≥ 1 = 第 N 条 `alternate_greetings`，越界为空串）——值来自 Core 已有的卡片运行时投影；`character_version` 由 `load_tavern_snapshot` 新增转发。
 - `{{maxPrompt}}`/`{{maxPromptTokens}}`、`{{maxContext}}`/`{{maxContextTokens}}`、`{{maxResponse}}`/`{{maxResponseTokens}}`——`script.js` 的 `getMaxPromptTokens()` 定义为 `getMaxContextTokens() - getMaxResponseTokens()`，因此分别取当前模型的上下文窗口、回复预留与两者之差；`history_context` 把它们放进同一份快照投影，字段 pass 也注入同一份值，Web 预览与 Core 重算因此一致。
-- 这些宏只在对应值存在时注册：没有卡片运行时字段或无预算的路径（输入框宏、未设置上下文窗口的会话）继续显式失败，不返回空串。
+- 这些宏只在对应值存在时注册：没有卡片运行时字段或未设置上下文窗口的会话继续显式失败，不返回空串。
+
+宿主 `bootstrap` 现在也投影同一份活动模型预算，供 `substitudeMacros` 使用；刷新快照会同步更新该值。输入和输出宏的 Core 重算使用相同投影，避免 Web 已展开预算宏却在提交时因结果不一致而拒绝。
 
 **剩余未实现项的判定（有证据，不再当作缺口）**：
 

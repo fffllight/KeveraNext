@@ -4236,14 +4236,15 @@ test('a locale notification requests a fresh bootstrap snapshot', async () => {
   assert.equal(refreshed, 1);
 });
 
-test('locale and unbound book revision changes rebuild the worldbook editor', async () => {
+test('locale, budget and unbound book revision changes refresh the host projection', async () => {
   const source = readFileSync(new URL('../android/app/src/main/assets/tavern-host/host.js', import.meta.url), 'utf8');
   const projection = source.slice(source.indexOf('  const projectionFields = '), source.indexOf('  let refreshReady = '));
   const refresh = source.slice(source.indexOf('  const runRefreshFromCore = async (beforeRender, release) => {'),
     source.indexOf('  async function publishDisplayEnabled()'));
-  const bootstrap = { epoch: 'epoch', helper_visible: true, locale: 'zh', labels: { worldbooks: '世界书', scriptSettings: '脚本' },
+  const bootstrap = { epoch: 'epoch', helper_visible: true, locale: 'zh', host_budget: null, labels: { worldbooks: '世界书', scriptSettings: '脚本' },
     messages: [], variables: {}, regexes: {} };
-  const incoming = { ...bootstrap, locale: 'en', labels: { worldbooks: 'Worldbooks', scriptSettings: 'Scripts' },
+  const incoming = { ...bootstrap, locale: 'en', host_budget: { max_prompt: 3840, max_context: 4096, max_response: 256 },
+    labels: { worldbooks: 'Worldbooks', scriptSettings: 'Scripts' },
     scripts: {}, worldbooks: { names: ['Unbound'], catalog_versions: [['Unbound', 'r1']] }, host_settings: {}, presentation: {} };
   let worldbookRenders = 0;
   const document = { documentElement: { lang: 'zh' }, querySelectorAll: () => [],
@@ -4266,6 +4267,7 @@ test('locale and unbound book revision changes rebuild the worldbook editor', as
   runInNewContext(`${projection}\n${refresh}`, context);
   await context.refreshFromCore();
   assert.equal(bootstrap.locale, 'en');
+  assert.equal(bootstrap.host_budget.max_context, 4096);
   assert.equal(document.documentElement.lang, 'en');
   assert.equal(worldbookRenders, 1);
   incoming.worldbooks = { ...incoming.worldbooks, catalog_versions: [['Unbound', 'r2']] };

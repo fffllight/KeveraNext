@@ -659,7 +659,7 @@ try {
   // payload, so a refresh that republishes a hand-copied subset is how a rebound
   // or unbound character leaves stale card metadata in {{charversion}} /
   // {{greeting}} / {{charcreatornotes}} while {{char}} already shows the new one.
-  const projectionFields = ['locale', 'labels', 'macro_environment', 'send_if_empty', 'regexes',
+  const projectionFields = ['locale', 'labels', 'macro_environment', 'send_if_empty', 'host_budget', 'regexes',
     'depth_prompt', 'creator_notes', 'character_version', 'greetings'];
   const applyProjection = snapshot => { for (const field of projectionFields) bootstrap[field] = snapshot[field]; };
   let refreshReady = Promise.resolve(), projectionVersion = 0;

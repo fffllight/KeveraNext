@@ -219,6 +219,25 @@ fn apply_native_macro_fields(
 }
 
 impl CoreInner {
+    pub(crate) fn load_tavern_macro_snapshot(
+        &self,
+        conversation_id: &str,
+        epoch: &str,
+    ) -> Result<Value, CoreError> {
+        let mut snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
+        snapshot["host_budget"] = match self.get_prompt_budget()? {
+            Some(spec) => json!({
+                "max_prompt": spec
+                    .context_window_tokens
+                    .saturating_sub(spec.response_reserve_tokens),
+                "max_context": spec.context_window_tokens,
+                "max_response": spec.response_reserve_tokens,
+            }),
+            None => Value::Null,
+        };
+        Ok(snapshot)
+    }
+
     /// Native chat has no Web hook, so Core evaluates the same shared scan the
     /// helper raw path uses and hands its `before`/`after`/depth blocks to the
     /// existing assembly path: bound worldbook entries and the card's extension
@@ -498,7 +517,7 @@ impl CoreInner {
         user_input: &str,
         plan: Option<&crate::prompt::tavern_input::InputPlan>,
     ) -> Result<Value, CoreError> {
-        let snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
+        let snapshot = self.load_tavern_macro_snapshot(conversation_id, epoch)?;
         let expected = ["global", "chat"]
             .map(|scope| {
                 serde_json::from_value::<crate::tavern::TavernVariableVersion>(

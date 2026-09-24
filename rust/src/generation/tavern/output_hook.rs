@@ -70,7 +70,7 @@ impl CoreInner {
             OutputCommand::Prepare { plan } => {
                 // Like input macros, already-observed output effects survive stopping
                 // their generation. This transaction does not require an active session.
-                let snapshot = self.storage.load_tavern_snapshot(conversation_id, epoch)?;
+                let snapshot = self.load_tavern_macro_snapshot(conversation_id, epoch)?;
                 let expected = ["global", "chat"]
                     .map(|scope| {
                         serde_json::from_value::<TavernVariableVersion>(
