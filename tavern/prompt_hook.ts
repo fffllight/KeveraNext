@@ -52,24 +52,29 @@ export function createPromptHook(send: (method: string, args?: any) => Promise<a
       // Same rule for the flush that commits these listeners' writes and for the
       // reply to Core: both are work of a task that may already be over.
       if (stopped()) return;
-      for (const key of Object.keys(generate_data)) {
-        if (key !== 'messages' && !settings_keys.includes(key)) {
-          throw new Error(`tavern_unsupported: chat completion setting ${key}`);
+      const validate = () => {
+        for (const key of Object.keys(generate_data)) {
+          if (key !== 'messages' && !settings_keys.includes(key)) {
+            throw new Error(`tavern_unsupported: chat completion setting ${key}`);
+          }
         }
-      }
-      if (generate_data.model !== settings.model || generate_data.stream !== settings.stream) {
-        throw new Error('tavern_unsupported: chat completion model or stream override');
-      }
-      if (!Array.isArray(generate_data.messages)) throw new Error('tavern_invalid_prompt_messages');
-      if (!Array.isArray(generate_data.tools)) throw new Error('tavern_unsupported: chat completion tools must be an array');
-      for (const key of sampling_keys) {
-        const value = generate_data[key];
-        if (value != null && (typeof value !== 'number' || !Number.isFinite(value))) {
-          throw new Error('tavern_invalid_prompt_sampling');
+        if (generate_data.model !== settings.model || generate_data.stream !== settings.stream) {
+          throw new Error('tavern_unsupported: chat completion model or stream override');
         }
-      }
+        if (!Array.isArray(generate_data.messages)) throw new Error('tavern_invalid_prompt_messages');
+        if (!Array.isArray(generate_data.tools)) throw new Error('tavern_unsupported: chat completion tools must be an array');
+        for (const key of sampling_keys) {
+          const value = generate_data[key];
+          if (value != null && (typeof value !== 'number' || !Number.isFinite(value))) {
+            throw new Error('tavern_invalid_prompt_sampling');
+          }
+        }
+      };
+      validate();
       await flush();
       if (stopped()) return;
+      // A listener can retain this object and change it while the flush yields.
+      validate();
       const seenSources = new Set<number>();
       const source_indices = generate_data.messages.map((message: any) => {
         const index = message && typeof message === 'object'
