@@ -6,7 +6,9 @@
 // values into the objects that are already published, and an unchanged revision
 // — the ordinary case, since this host acknowledges its own writes — is a no-op.
 function isPlainObject(value: any): boolean {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
+  if (!value || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
 }
 
 function adopt(target: any, source: any): any {

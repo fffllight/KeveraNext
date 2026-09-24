@@ -30967,7 +30967,9 @@ ${module}
 
   // st_host.ts
   function isPlainObject2(value) {
-    return !!value && typeof value === "object" && !Array.isArray(value);
+    if (!value || typeof value !== "object") return false;
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === null || Object.getPrototypeOf(prototype) === null;
   }
   function adopt(target, source) {
     if (Array.isArray(target) && Array.isArray(source)) {

@@ -2173,14 +2173,15 @@ test('host settings reads the JSON value actually persisted after a save', async
   const host = runtime().createStHost({ epoch: 'e', host_settings: { revision: '', settings: {} } },
     queue, async (_method, args) => { submitted = JSON.parse(args.settings_json); return { revision: 'r1' }; }, assert.fail);
   const settings = host.context.extensionSettings;
-  settings.mvu_settings = { limit: Infinity, optional: undefined };
+  settings.mvu_settings = { limit: Infinity, optional: undefined, exotic: new Map([['key', 1]]) };
   const held = settings.mvu_settings;
   host.context.saveSettingsDebounced();
   await queue.flush();
-  assert.deepEqual(submitted, { mvu_settings: { limit: null } });
+  assert.deepEqual(submitted, { mvu_settings: { limit: null, exotic: {} } });
   assert.equal(settings.mvu_settings, held);
   assert.equal(held.limit, null);
   assert.equal(Object.hasOwn(held, 'optional'), false);
+  assert.deepEqual(held.exotic, {});
   host.replaceSnapshot({ revision: 'r1', settings: submitted });
   assert.equal(held.limit, null);
 });
