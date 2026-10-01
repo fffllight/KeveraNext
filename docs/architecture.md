@@ -543,9 +543,13 @@ and uses its existing cancellation token for both HTTP and tool execution. The
 debug/test build registers the deterministic `echo` tool; release builds have
 an empty registry until real tools are configured.
 
-OpenAI-compatible adapters accumulate indexed `delta.tool_calls` arguments until
+OpenAI-compatible adapters accumulate `delta.tool_calls` arguments until
 the tool turn is complete, then map canonical results back to assistant
-`tool_calls` and `tool` messages. Within one tool loop the session carries the
+`tool_calls` and `tool` messages. Servers that omit `index` or `id` (Gemini's
+compatible endpoint among them) are grouped by id/name and get a generated call
+id. A call's `extra_content` (Gemini thought signatures) is kept as opaque
+`ProviderContinuation` data keyed by call id and re-attached to the same
+assistant `tool_calls` within the tool loop. Within one tool loop the session carries the
 turn's streamed reasoning as a canonical `Reasoning` part; the OpenAI-compatible
 adapter echoes it as `reasoning_content` on assistant tool-call messages only for
 vendors whose thinking models require it (DeepSeek, Kimi thinking, GLM, MiMo,

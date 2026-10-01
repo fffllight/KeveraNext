@@ -11,9 +11,9 @@ use crate::{
 
 use super::effort::{ReasoningEffort, openai_allows_sampling, openai_normalize_effort};
 use super::{
-    CanonicalGenerationRequest, CanonicalMessagePart, CanonicalMessageRole, Provider,
-    ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream, SamplingParameters,
-    TokenUsage,
+    CanonicalGenerationRequest, CanonicalMessagePart, CanonicalMessageRole,
+    NewProviderContinuation, Provider, ProviderContinuation, ProviderEvent, ProviderFinishReason,
+    ProviderFuture, ProviderStream, SamplingParameters, TokenUsage,
     http::{build_http_client, decode_http_error},
     sse::SseDecoder,
 };
@@ -117,6 +117,7 @@ impl Provider for OpenAiCompatibleProvider {
         let endpoint = self.endpoint.clone();
         let api_key = self.api_key.clone();
         let cancellation = request.cancellation.clone();
+        let tool_call_extras = tool_call_extras(&self.model, &request.continuations);
         let body = match build_request(
             &self.model,
             self.reasoning_effort,
@@ -124,7 +125,10 @@ impl Provider for OpenAiCompatibleProvider {
             self.echo_reasoning,
             request,
         ) {
-            Ok(body) => body,
+            Ok(mut body) => {
+                attach_tool_call_extras(&mut body, &tool_call_extras);
+                body
+            }
             Err(error) => return Box::pin(async move { Err(error) }),
         };
         let mut body = match self.options.apply(body) {
@@ -164,7 +168,7 @@ impl Provider for OpenAiCompatibleProvider {
                 ));
             }
             Ok(Box::pin(
-                decode_stream(response.bytes_stream())
+                decode_stream(response.bytes_stream(), tool_call_extras)
                     .map(move |event| super::request_options::redact_event(&headers, event)),
             ) as ProviderStream)
         })
@@ -270,6 +274,8 @@ struct AssistantToolCall {
     #[serde(rename = "type")]
     call_type: &'static str,
     function: AssistantFunctionCall,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extra_content: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -624,7 +630,50 @@ fn assistant_tool_call(call: ToolCall) -> Result<AssistantToolCall, CoreError> {
             name: call.name,
             arguments,
         },
+        extra_content: None,
     })
+}
+
+const CONTINUATION_SCHEMA_VERSION: u32 = 1;
+
+/// Gemini's OpenAI-compatible endpoint returns thought signatures as
+/// `tool_calls[].extra_content` and rejects a tool continuation that drops
+/// them. They travel as opaque continuation data keyed by tool call id.
+fn tool_call_extras(
+    model: &str,
+    continuations: &[ProviderContinuation],
+) -> serde_json::Map<String, serde_json::Value> {
+    continuations
+        .iter()
+        .filter(|continuation| {
+            continuation.provider == "openai_compatible"
+                && continuation.model == model
+                && continuation.schema_version == CONTINUATION_SCHEMA_VERSION
+        })
+        .filter_map(|continuation| {
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(
+                &continuation.payload,
+            )
+            .ok()
+        })
+        .flatten()
+        .collect()
+}
+
+fn attach_tool_call_extras(
+    body: &mut ChatCompletionRequest,
+    extras: &serde_json::Map<String, serde_json::Value>,
+) {
+    if extras.is_empty() {
+        return;
+    }
+    for call in body
+        .messages
+        .iter_mut()
+        .flat_map(|message| message.tool_calls.iter_mut())
+    {
+        call.extra_content = extras.get(&call.id).cloned();
+    }
 }
 
 fn tool_result_content(result: ToolResult) -> Result<String, CoreError> {
@@ -710,6 +759,7 @@ struct ToolCallDelta {
     #[serde(rename = "type")]
     call_type: Option<String>,
     function: Option<FunctionDelta>,
+    extra_content: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -730,6 +780,7 @@ struct PartialToolCall {
     name: Option<String>,
     call_type: Option<String>,
     arguments: String,
+    extra_content: Option<serde_json::Value>,
 }
 
 struct DecodeState<S> {
@@ -737,12 +788,18 @@ struct DecodeState<S> {
     sse: SseDecoder,
     pending: VecDeque<ProviderEvent>,
     tool_calls: BTreeMap<usize, PartialToolCall>,
+    /// Extra content of every tool call in this response so far, including
+    /// earlier tool rounds, so each continuation carries the whole set.
+    tool_call_extras: serde_json::Map<String, serde_json::Value>,
     finish_reason: Option<ProviderFinishReason>,
     tool_calls_finished: bool,
     terminal: bool,
 }
 
-fn decode_stream<S, B>(body: S) -> ProviderStream
+fn decode_stream<S, B>(
+    body: S,
+    tool_call_extras: serde_json::Map<String, serde_json::Value>,
+) -> ProviderStream
 where
     S: futures_util::Stream<Item = Result<B, reqwest::Error>> + Send + Unpin + 'static,
     B: AsRef<[u8]> + Send + 'static,
@@ -752,6 +809,7 @@ where
         sse: SseDecoder::default(),
         pending: VecDeque::new(),
         tool_calls: BTreeMap::new(),
+        tool_call_extras,
         finish_reason: None,
         tool_calls_finished: false,
         terminal: false,
@@ -944,10 +1002,32 @@ fn finish_stream<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn merge_tool_call<S>(delta: ToolCallDelta, state: &mut DecodeState<S>) -> Result<(), CoreError> {
+fn merge_tool_call<S>(
+    mut delta: ToolCallDelta,
+    state: &mut DecodeState<S>,
+) -> Result<(), CoreError> {
+    delta.id = delta.id.filter(|id| !id.is_empty());
+    let name = delta.function.as_ref().and_then(|f| f.name.as_deref());
+    let has_arguments = delta
+        .function
+        .as_ref()
+        .and_then(|f| f.arguments.as_deref())
+        .is_some_and(|arguments| !arguments.is_empty());
+    let extra_content = delta
+        .extra_content
+        .take()
+        .filter(|extra| extra.as_object().is_some_and(|object| !object.is_empty()));
+    if delta.id.is_none()
+        && name.is_none_or(str::is_empty)
+        && !has_arguments
+        && extra_content.is_none()
+        && delta.call_type.is_none()
+    {
+        return Ok(());
+    }
     let index = delta
         .index
-        .ok_or_else(|| CoreError::protocol("OpenAI tool call delta is missing its index"))?;
+        .unwrap_or_else(|| unindexed_tool_call_index(&delta, &state.tool_calls));
     let entry = state
         .tool_calls
         .entry(index)
@@ -956,7 +1036,11 @@ fn merge_tool_call<S>(delta: ToolCallDelta, state: &mut DecodeState<S>) -> Resul
             name: None,
             call_type: None,
             arguments: String::new(),
+            extra_content: None,
         });
+    if entry.extra_content.is_none() {
+        entry.extra_content = extra_content;
+    }
     merge_stable(&mut entry.id, delta.id, "id")?;
     merge_stable(&mut entry.call_type, delta.call_type, "type")?;
     if let Some(call_type) = entry.call_type.as_deref()
@@ -973,6 +1057,32 @@ fn merge_tool_call<S>(delta: ToolCallDelta, state: &mut DecodeState<S>) -> Resul
         }
     }
     Ok(())
+}
+
+/// Some compatible servers (including Gemini's) omit `index`. A new id or a
+/// second name starts the next call; anything else continues the last one.
+fn unindexed_tool_call_index(
+    delta: &ToolCallDelta,
+    calls: &BTreeMap<usize, PartialToolCall>,
+) -> usize {
+    let Some((&last, last_call)) = calls.last_key_value() else {
+        return 0;
+    };
+    if let Some(id) = delta.id.as_deref() {
+        if let Some((&index, _)) = calls
+            .iter()
+            .find(|(_, call)| call.id.as_deref() == Some(id))
+        {
+            return index;
+        }
+        return last + 1;
+    }
+    let names_new_call = delta
+        .function
+        .as_ref()
+        .and_then(|f| f.name.as_deref())
+        .is_some_and(|name| !name.is_empty() && last_call.name.is_some());
+    if names_new_call { last + 1 } else { last }
 }
 
 fn merge_stable<T: PartialEq>(
@@ -1004,9 +1114,11 @@ fn finish_tool_calls<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
     let mut calls = Vec::with_capacity(state.tool_calls.len());
     let mut call_ids = HashSet::new();
     for (index, partial) in std::mem::take(&mut state.tool_calls) {
-        let id = partial.id.ok_or_else(|| {
-            CoreError::protocol(format!("OpenAI tool call index {index} is missing its id"))
-        })?;
+        // Some compatible servers never send an id; the continuation only
+        // needs ours to match between the assistant call and its result.
+        let id = partial
+            .id
+            .unwrap_or_else(|| format!("call_{}", uuid::Uuid::new_v4().simple()));
         if !call_ids.insert(id.clone()) {
             return Err(CoreError::protocol("OpenAI repeated a tool call id"));
         }
@@ -1015,9 +1127,9 @@ fn finish_tool_calls<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
                 "OpenAI tool call index {index} is missing its name"
             ))
         })?;
-        if id.is_empty() || name.is_empty() {
+        if name.is_empty() {
             return Err(CoreError::protocol(format!(
-                "OpenAI tool call index {index} has an empty id or name"
+                "OpenAI tool call index {index} has an empty name"
             )));
         }
         if !matches!(partial.call_type.as_deref(), None | Some("function")) {
@@ -1039,15 +1151,28 @@ fn finish_tool_calls<S>(state: &mut DecodeState<S>) -> Result<(), CoreError> {
                 "OpenAI tool call index {index} arguments were not a JSON object"
             )));
         }
+        if let Some(extra_content) = partial.extra_content {
+            state.tool_call_extras.insert(id.clone(), extra_content);
+        }
         calls.push(ToolCall {
             id,
             name,
             arguments,
         });
     }
+    let continuation = if state.tool_call_extras.is_empty() {
+        None
+    } else {
+        Some(NewProviderContinuation {
+            schema_version: CONTINUATION_SCHEMA_VERSION,
+            payload: serde_json::to_string(&state.tool_call_extras).map_err(|error| {
+                CoreError::internal(format!("could not encode tool call extra content: {error}"))
+            })?,
+        })
+    };
     state.pending.push_back(ProviderEvent::ToolCallsRequested {
         calls,
-        continuation: None,
+        continuation,
     });
     Ok(())
 }
@@ -1300,9 +1425,12 @@ mod tests {
     }
 
     async fn collect_events(body: Vec<u8>) -> Vec<ProviderEvent> {
-        decode_stream(stream::iter(vec![Ok::<_, reqwest::Error>(body)]))
-            .collect()
-            .await
+        decode_stream(
+            stream::iter(vec![Ok::<_, reqwest::Error>(body)]),
+            Default::default(),
+        )
+        .collect()
+        .await
     }
 
     fn reasoning_tool_turn() -> CanonicalGenerationRequest {
@@ -1486,6 +1614,91 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unindexed_tool_calls_without_ids_are_split_and_given_ids() {
+        let events = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"tool_calls":[{"type":"function","function":{"name":"first","arguments":"{\"n\":"}},{"function":{"arguments":"1}"}},{"type":"function","function":{"name":"second","arguments":"{}"}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"id":"","function":{}}]},"finish_reason":"tool_calls"}]}"#,
+        ]))
+        .await;
+        let [
+            ProviderEvent::ToolCallsRequested {
+                calls,
+                continuation: None,
+            },
+        ] = events.as_slice()
+        else {
+            panic!("expected one tool call request");
+        };
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].name, "first");
+        assert_eq!(calls[0].arguments, serde_json::json!({"n": 1}));
+        assert_eq!(calls[1].name, "second");
+        assert!(calls[0].id.starts_with("call_") && calls[0].id != calls[1].id);
+    }
+
+    #[tokio::test]
+    async fn gemini_extra_content_round_trips_through_the_continuation() {
+        let prior = serde_json::json!({"earlier": {"google": {"thought_signature": "old"}}});
+        let events: Vec<_> = decode_stream(
+            stream::iter(vec![Ok::<_, reqwest::Error>(stream_data(&[
+                r#"{"choices":[{"delta":{"tool_calls":[{"id":"call-1","type":"function","function":{"name":"echo","arguments":"{}"},"extra_content":{"google":{"thought_signature":"sig"}}}]},"finish_reason":"tool_calls"}]}"#,
+            ]))]),
+            prior.as_object().unwrap().clone(),
+        )
+        .collect()
+        .await;
+        let [
+            ProviderEvent::ToolCallsRequested {
+                calls,
+                continuation: Some(continuation),
+            },
+        ] = events.as_slice()
+        else {
+            panic!("expected a tool call request with a continuation");
+        };
+        let payload: serde_json::Value = serde_json::from_str(&continuation.payload).unwrap();
+        assert_eq!(payload["earlier"]["google"]["thought_signature"], "old");
+        assert_eq!(payload["call-1"]["google"]["thought_signature"], "sig");
+
+        let continuations = [ProviderContinuation {
+            owner_message_id: "response".to_owned(),
+            provider: "openai_compatible".to_owned(),
+            model: "gemini-3-pro".to_owned(),
+            schema_version: continuation.schema_version,
+            payload: continuation.payload.clone(),
+        }];
+        let extras = tool_call_extras("gemini-3-pro", &continuations);
+        assert!(tool_call_extras("other-model", &continuations).is_empty());
+        let mut body = build_request(
+            "gemini-3-pro",
+            None,
+            false,
+            false,
+            request(
+                CanonicalMessageRole::Assistant,
+                vec![
+                    CanonicalMessagePart::ToolCall(calls[0].clone()),
+                    CanonicalMessagePart::ToolCall(tool_call(
+                        "call-2",
+                        "echo",
+                        serde_json::json!({}),
+                    )),
+                ],
+                vec![tool_definition()],
+            ),
+        )
+        .unwrap();
+        attach_tool_call_extras(&mut body, &extras);
+        let json = serde_json::to_value(body).unwrap();
+        let tool_calls = &json["messages"][0]["tool_calls"];
+        assert_eq!(
+            tool_calls[0]["extra_content"]["google"]["thought_signature"],
+            "sig"
+        );
+        assert!(tool_calls[1].get("extra_content").is_none());
+    }
+
+    #[tokio::test]
     async fn accumulates_fragmented_arguments() {
         let events = collect_events(stream_data(&[
             r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"echo","arguments":"{\""}}]}}]}"#,
@@ -1604,7 +1817,9 @@ mod tests {
                 .into_iter()
                 .map(Ok::<_, reqwest::Error>),
         );
-        let events = decode_stream(input).collect::<Vec<_>>().await;
+        let events = decode_stream(input, Default::default())
+            .collect::<Vec<_>>()
+            .await;
         assert!(
             matches!(events.as_slice(), [ProviderEvent::ToolCallsRequested { calls, .. }] if calls[0].arguments == serde_json::json!({"text":"你好🙂"}))
         );
@@ -1656,7 +1871,9 @@ mod tests {
             "data: [DONE]\r\r",
         );
         let chunks = body.bytes().map(|byte| Ok::<_, reqwest::Error>(vec![byte]));
-        let events: Vec<_> = decode_stream(stream::iter(chunks)).collect().await;
+        let events: Vec<_> = decode_stream(stream::iter(chunks), Default::default())
+            .collect()
+            .await;
         assert!(
             matches!(events.as_slice(), [ProviderEvent::TextDelta(text), ProviderEvent::Completed { finish_reason: ProviderFinishReason::Stop, .. }] if text == "hello")
         );
