@@ -550,6 +550,9 @@ turn's streamed reasoning as a canonical `Reasoning` part; the OpenAI-compatible
 adapter echoes it as `reasoning_content` on assistant tool-call messages only for
 vendors whose thinking models require it (DeepSeek, Kimi thinking, GLM, MiMo,
 Laguna) and drops it everywhere else. History projection never carries reasoning.
+A mid-stream `error` object (as relays such as OpenRouter send after HTTP 200)
+fails the generation with its rate-limit, authentication or provider class and
+the provider's message instead of a generic protocol error.
 
 Gemini Interactions accumulates `function_call` argument deltas and maps canonical results to `function_result`
 steps. Gemini thought signatures and exact model steps remain opaque

@@ -600,6 +600,48 @@ struct StreamChunk {
     #[serde(default)]
     choices: Vec<Choice>,
     usage: Option<UsageDto>,
+    error: Option<serde_json::Value>,
+}
+
+/// Relays such as OpenRouter report upstream failures (rate limits, overload,
+/// moderation) after the 200 status line as a chunk with an `error` object.
+/// Null or empty values are tolerated because some relays always send the key.
+fn stream_error(value: Option<serde_json::Value>) -> Option<CoreError> {
+    let (code, error_type, message) = match value? {
+        serde_json::Value::Object(object) => {
+            let code = match object.get("code") {
+                Some(serde_json::Value::String(code)) => code.clone(),
+                Some(serde_json::Value::Null) | None => String::new(),
+                Some(code) => code.to_string(),
+            };
+            let text = |key: &str| {
+                object
+                    .get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            (code, text("type"), text("message"))
+        }
+        serde_json::Value::String(message) if !message.trim().is_empty() => {
+            (String::new(), String::new(), message)
+        }
+        _ => return None,
+    };
+    let message = if message.trim().is_empty() {
+        "The provider reported an error mid-stream.".to_owned()
+    } else {
+        message
+    };
+    let debug = format!("in-stream error; code={code}; type={error_type}");
+    let class = format!("{code} {error_type}").to_ascii_lowercase();
+    Some(if class.contains("429") || class.contains("rate_limit") {
+        CoreError::rate_limit(message, debug)
+    } else if class.contains("401") || class.contains("403") || class.contains("auth") {
+        CoreError::authentication(message, debug)
+    } else {
+        CoreError::provider(format!("{debug}; provider_message={message}"))
+    })
 }
 
 #[derive(Deserialize)]
@@ -745,6 +787,9 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
         let usage_only: StreamChunk = serde_json::from_str(data).map_err(|error| {
             CoreError::protocol(format!("malformed OpenAI stream event: {error}"))
         })?;
+        if let Some(error) = stream_error(usage_only.error) {
+            return Err(error);
+        }
         if usage_only.choices.iter().any(|choice| {
             choice.finish_reason.is_some()
                 || choice
@@ -782,6 +827,9 @@ fn decode_data<S>(data: &str, state: &mut DecodeState<S>) -> Result<(), CoreErro
     }
     let chunk: StreamChunk = serde_json::from_str(data)
         .map_err(|error| CoreError::protocol(format!("malformed OpenAI stream event: {error}")))?;
+    if let Some(error) = stream_error(chunk.error) {
+        return Err(error);
+    }
     if chunk.choices.len() > 1 {
         return Err(CoreError::protocol(
             "OpenAI-compatible stream returned multiple choices",
@@ -1281,6 +1329,51 @@ mod tests {
                 "{host} {model}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn in_stream_errors_keep_their_class_and_provider_message() {
+        let decoded = collect_events(stream_data(&[
+            r#"{"error":{"code":429,"message":"Rate limit exceeded upstream"}}"#,
+        ]))
+        .await;
+        let Some(ProviderEvent::Failed(error)) = decoded.last() else {
+            panic!("expected a terminal failure");
+        };
+        assert_eq!(error.kind, CoreErrorKind::RateLimit);
+        assert!(error.debug_context.contains("Rate limit exceeded upstream"));
+
+        let decoded = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{"content":"partial"}}]}"#,
+            r#"{"error":{"code":502,"message":"Upstream overloaded"},"choices":[{"delta":{"content":""},"finish_reason":"error"}]}"#,
+        ]))
+        .await;
+        assert!(matches!(&decoded[0], ProviderEvent::TextDelta(text) if text == "partial"));
+        let Some(ProviderEvent::Failed(error)) = decoded.last() else {
+            panic!("expected a terminal failure");
+        };
+        assert_eq!(error.kind, CoreErrorKind::Provider);
+        assert!(error.debug_context.contains("Upstream overloaded"));
+
+        let decoded = collect_events(stream_data(&[
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+            r#"{"error":{"type":"authentication_error","message":"Key revoked"}}"#,
+        ]))
+        .await;
+        let Some(ProviderEvent::Failed(error)) = decoded.last() else {
+            panic!("expected a terminal failure");
+        };
+        assert_eq!(error.kind, CoreErrorKind::Authentication);
+
+        let decoded = collect_events(stream_data(&[
+            r#"{"error":null,"choices":[{"delta":{"content":"ok"}}]}"#,
+            r#"{"error":"","choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+        ]))
+        .await;
+        assert!(matches!(
+            decoded.last(),
+            Some(ProviderEvent::Completed { .. })
+        ));
     }
 
     #[test]
