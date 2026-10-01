@@ -553,6 +553,10 @@ Laguna) and drops it everywhere else. History projection never carries reasoning
 A mid-stream `error` object (as relays such as OpenRouter send after HTTP 200)
 fails the generation with its rate-limit, authentication or provider class and
 the provider's message instead of a generic protocol error.
+Preset sampling is applied to the final body: the output limit is sent as
+`max_completion_tokens` to OpenAI, Azure OpenAI and MiMo (`max_tokens`
+elsewhere), and `temperature`/`top_p` are dropped for GPT-5.2+ models whose
+effective reasoning effort is not `none`, since those models reject them.
 
 Gemini Interactions accumulates `function_call` argument deltas and maps canonical results to `function_result`
 steps. Gemini thought signatures and exact model steps remain opaque

@@ -9,10 +9,11 @@ use crate::{
     tool::{ToolCall, ToolDefinition, ToolResult},
 };
 
-use super::effort::{ReasoningEffort, openai_normalize_effort};
+use super::effort::{ReasoningEffort, openai_allows_sampling, openai_normalize_effort};
 use super::{
     CanonicalGenerationRequest, CanonicalMessagePart, CanonicalMessageRole, Provider,
-    ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream, TokenUsage,
+    ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream, SamplingParameters,
+    TokenUsage,
     http::{build_http_client, decode_http_error},
     sse::SseDecoder,
 };
@@ -39,6 +40,7 @@ pub(crate) struct OpenAiCompatibleProvider {
     reasoning_effort: Option<ReasoningEffort>,
     single_system_message: bool,
     echo_reasoning: bool,
+    completion_tokens_key: &'static str,
 }
 
 impl OpenAiCompatibleProvider {
@@ -99,6 +101,7 @@ impl OpenAiCompatibleProvider {
             reasoning_effort: config.reasoning_effort,
             single_system_message: config.single_system_message,
             echo_reasoning: echoes_tool_turn_reasoning(parsed_base.host_str(), model),
+            completion_tokens_key: completion_tokens_key(parsed_base.host_str(), model),
         })
     }
 }
@@ -129,19 +132,12 @@ impl Provider for OpenAiCompatibleProvider {
             Err(error) => return Box::pin(async move { Err(error) }),
         };
         if let Some(sampling) = sampling {
-            for (key, value) in [
-                ("temperature", sampling.temperature),
-                ("top_p", sampling.top_p),
-                ("frequency_penalty", sampling.frequency_penalty),
-                ("presence_penalty", sampling.presence_penalty),
-            ] {
-                if let Some(value) = value {
-                    body[key] = serde_json::json!(value);
-                }
-            }
-            if let Some(tokens) = sampling.max_output_tokens {
-                body["max_tokens"] = serde_json::json!(tokens);
-            }
+            apply_sampling(
+                &mut body,
+                &sampling,
+                &self.model,
+                self.completion_tokens_key,
+            );
         }
         Box::pin(async move {
             if let Some(c) = &cancellation
@@ -172,6 +168,52 @@ impl Provider for OpenAiCompatibleProvider {
                     .map(move |event| super::request_options::redact_event(&headers, event)),
             ) as ProviderStream)
         })
+    }
+}
+
+/// Runs on the final body so custom-body `reasoning_effort` overrides count.
+fn apply_sampling(
+    body: &mut serde_json::Value,
+    sampling: &SamplingParameters,
+    model: &str,
+    tokens_key: &str,
+) {
+    let wire_effort = body["reasoning_effort"].as_str();
+    let allows_sampling = openai_allows_sampling(model, wire_effort);
+    for (key, value, gated) in [
+        ("temperature", sampling.temperature, true),
+        ("top_p", sampling.top_p, true),
+        ("frequency_penalty", sampling.frequency_penalty, false),
+        ("presence_penalty", sampling.presence_penalty, false),
+    ] {
+        if let Some(value) = value {
+            if gated && !allows_sampling {
+                tracing::debug!(provider = "openai_compatible", %model, key, "dropping sampling parameter rejected while reasoning");
+                continue;
+            }
+            body[key] = serde_json::json!(value);
+        }
+    }
+    if let Some(tokens) = sampling.max_output_tokens {
+        body[tokens_key] = serde_json::json!(tokens);
+    }
+}
+
+/// OpenAI deprecated `max_tokens` (o-series and GPT-5 reject it); Azure OpenAI
+/// and MiMo only accept `max_completion_tokens`. Other compatible endpoints
+/// widely still expect `max_tokens`.
+fn completion_tokens_key(host: Option<&str>, model: &str) -> &'static str {
+    let host = host.unwrap_or_default().to_ascii_lowercase();
+    let model = model.to_ascii_lowercase();
+    let name = model.rsplit('/').next().unwrap_or(&model);
+    if host == "api.openai.com"
+        || host.ends_with("openai.azure.com")
+        || host.contains("xiaomimimo")
+        || name.starts_with("mimo-")
+    {
+        "max_completion_tokens"
+    } else {
+        "max_tokens"
     }
 }
 
@@ -1762,6 +1804,72 @@ mod tests {
         req.cancellation = Some(token);
         let err = build_request("gpt-4o", None, false, false, req).unwrap_err();
         assert_eq!(err.kind, CoreErrorKind::Cancelled);
+    }
+
+    #[test]
+    fn sampling_adapts_token_key_and_reasoning_gated_parameters() {
+        let sampling = SamplingParameters {
+            temperature: Some(0.7),
+            top_p: Some(0.9),
+            frequency_penalty: Some(0.1),
+            presence_penalty: None,
+            max_output_tokens: Some(512),
+        };
+        let apply = |model: &str, effort: Option<&str>, key: &'static str| {
+            let mut body = serde_json::json!({"model": model});
+            if let Some(effort) = effort {
+                body["reasoning_effort"] = serde_json::json!(effort);
+            }
+            apply_sampling(&mut body, &sampling, model, key);
+            body
+        };
+
+        let body = apply("deepseek-chat", None, "max_tokens");
+        assert_eq!(body["temperature"], 0.7);
+        assert_eq!(body["top_p"], 0.9);
+        assert_eq!(body["frequency_penalty"], 0.1);
+        assert_eq!(body["max_tokens"], 512);
+        assert!(body.get("presence_penalty").is_none());
+
+        let body = apply("gpt-5.5", Some("high"), "max_completion_tokens");
+        assert!(body.get("temperature").is_none());
+        assert!(body.get("top_p").is_none());
+        assert_eq!(body["frequency_penalty"], 0.1);
+        assert_eq!(body["max_completion_tokens"], 512);
+        assert!(body.get("max_tokens").is_none());
+
+        assert_eq!(
+            apply("gpt-5.5", Some("none"), "max_tokens")["temperature"],
+            0.7
+        );
+        assert_eq!(apply("gpt-5.2", None, "max_tokens")["temperature"], 0.7);
+        assert!(
+            apply("gpt-5.6", None, "max_tokens")
+                .get("temperature")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn completion_tokens_key_follows_endpoint_requirements() {
+        for (host, model, key) in [
+            ("api.openai.com", "gpt-4o", "max_completion_tokens"),
+            ("res.openai.azure.com", "gpt-4o", "max_completion_tokens"),
+            ("api.xiaomimimo.com", "any", "max_completion_tokens"),
+            (
+                "openrouter.ai",
+                "xiaomi/mimo-v2-pro",
+                "max_completion_tokens",
+            ),
+            ("openrouter.ai", "openai/gpt-4o", "max_tokens"),
+            ("api.deepseek.com", "deepseek-chat", "max_tokens"),
+        ] {
+            assert_eq!(
+                completion_tokens_key(Some(host), model),
+                key,
+                "{host} {model}"
+            );
+        }
     }
 
     #[test]

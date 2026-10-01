@@ -248,6 +248,21 @@ fn classify_openai_model(m: &str) -> OpenAiFamily {
     OpenAiFamily::Unknown
 }
 
+/// GPT-5.2 and later reject `temperature`/`top_p` unless reasoning is `none`;
+/// GPT-5.6 also rejects them when the effort is left to the server default.
+/// `wire_effort` is the `reasoning_effort` actually sent, if any.
+pub fn openai_allows_sampling(model: &str, wire_effort: Option<&str>) -> bool {
+    let allows_default = match classify_openai_model(&model.trim().to_lowercase()) {
+        OpenAiFamily::Gpt52 | OpenAiFamily::Gpt54 | OpenAiFamily::Gpt55 => true,
+        OpenAiFamily::Gpt56 => false,
+        _ => return true,
+    };
+    match wire_effort {
+        Some(effort) => effort.eq_ignore_ascii_case("none"),
+        None => allows_default,
+    }
+}
+
 /// Normalize reasoning effort for OpenAI wire protocol (chat/completions and Responses API).
 /// Returns Some(wire_val) or None (do not send parameter).
 pub fn openai_normalize_effort(
