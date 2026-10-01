@@ -46,6 +46,10 @@ pub(crate) struct CanonicalMessage {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CanonicalMessagePart {
     Text(String),
+    /// Native reasoning streamed earlier in the current tool loop. Context
+    /// projection never emits it; adapters whose vendors require it echoed
+    /// back on tool-call turns decide whether to send it.
+    Reasoning(String),
     Image {
         asset_id: String,
         mime_type: String,
@@ -167,7 +171,8 @@ impl Provider for MockProvider {
             .and_then(|message| {
                 message.parts.iter().find_map(|part| match part {
                     CanonicalMessagePart::Text(text) => Some(text.as_str()),
-                    CanonicalMessagePart::Image { .. }
+                    CanonicalMessagePart::Reasoning(_)
+                    | CanonicalMessagePart::Image { .. }
                     | CanonicalMessagePart::ToolCall(_)
                     | CanonicalMessagePart::ToolResult { .. } => None,
                 })
@@ -189,6 +194,7 @@ impl Provider for MockProvider {
                 message.parts.iter().rev().find_map(|part| match part {
                     CanonicalMessagePart::ToolResult { result, .. } => Some(result.clone()),
                     CanonicalMessagePart::Text(_)
+                    | CanonicalMessagePart::Reasoning(_)
                     | CanonicalMessagePart::Image { .. }
                     | CanonicalMessagePart::ToolCall(_) => None,
                 })

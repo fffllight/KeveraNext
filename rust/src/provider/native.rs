@@ -243,6 +243,9 @@ fn build_body(
         }
         for part in &message.parts {
             match part {
+                // Claude/Gemini thinking replays with its signature through the
+                // provider continuation above, never as plain text.
+                CanonicalMessagePart::Reasoning(_) => {}
                 CanonicalMessagePart::Text(text) => {
                     if role == "system" {
                         system.push(text.clone());

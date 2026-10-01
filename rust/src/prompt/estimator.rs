@@ -58,7 +58,7 @@ pub(crate) fn estimate_message_tokens(
     let mut tokens = MESSAGE_OVERHEAD_TOKENS;
     for part in parts {
         match part {
-            CanonicalMessagePart::Text(text) => {
+            CanonicalMessagePart::Text(text) | CanonicalMessagePart::Reasoning(text) => {
                 tokens += estimate_text_tokens(text);
             }
             CanonicalMessagePart::Image { .. } => {

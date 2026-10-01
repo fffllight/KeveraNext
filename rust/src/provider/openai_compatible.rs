@@ -38,6 +38,7 @@ pub(crate) struct OpenAiCompatibleProvider {
     model: String,
     reasoning_effort: Option<ReasoningEffort>,
     single_system_message: bool,
+    echo_reasoning: bool,
 }
 
 impl OpenAiCompatibleProvider {
@@ -97,6 +98,7 @@ impl OpenAiCompatibleProvider {
             model: model.to_owned(),
             reasoning_effort: config.reasoning_effort,
             single_system_message: config.single_system_message,
+            echo_reasoning: echoes_tool_turn_reasoning(parsed_base.host_str(), model),
         })
     }
 }
@@ -116,6 +118,7 @@ impl Provider for OpenAiCompatibleProvider {
             &self.model,
             self.reasoning_effort,
             self.single_system_message,
+            self.echo_reasoning,
             request,
         ) {
             Ok(body) => body,
@@ -194,6 +197,8 @@ struct ChatMessage {
     tool_calls: Vec<AssistantToolCall>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_call_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_content: Option<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -249,6 +254,7 @@ fn build_request(
     model: &str,
     effort: Option<ReasoningEffort>,
     single_system_message: bool,
+    echo_reasoning: bool,
     request: CanonicalGenerationRequest,
 ) -> Result<ChatCompletionRequest, CoreError> {
     if let Some(c) = &request.cancellation
@@ -264,6 +270,7 @@ fn build_request(
                 for part in message.parts {
                     match part {
                         CanonicalMessagePart::Text(value) => text.push_str(&value),
+                        CanonicalMessagePart::Reasoning(_) => {}
                         CanonicalMessagePart::Image { .. } => {
                             return Err(CoreError::protocol(
                                 "OpenAI system messages cannot contain image parts",
@@ -283,6 +290,7 @@ fn build_request(
                     content: Some(ChatMessageContent::Text(text)),
                     tool_calls: Vec::new(),
                     tool_call_id: None,
+                    reasoning_content: None,
                 });
             }
             CanonicalMessageRole::User => {
@@ -299,6 +307,7 @@ fn build_request(
                                     content_parts.push(OpenAiContentPart::Text { text: value });
                                 }
                             }
+                            CanonicalMessagePart::Reasoning(_) => {}
                             CanonicalMessagePart::Image {
                                 asset_id,
                                 mime_type,
@@ -355,12 +364,14 @@ fn build_request(
                         content: Some(ChatMessageContent::Parts(content_parts)),
                         tool_calls: Vec::new(),
                         tool_call_id: None,
+                        reasoning_content: None,
                     });
                 } else {
                     let mut text = String::new();
                     for part in message.parts {
                         match part {
                             CanonicalMessagePart::Text(value) => text.push_str(&value),
+                            CanonicalMessagePart::Reasoning(_) => {}
                             CanonicalMessagePart::Image { .. } => unreachable!(),
                             CanonicalMessagePart::ToolCall(_)
                             | CanonicalMessagePart::ToolResult { .. } => {
@@ -376,15 +387,18 @@ fn build_request(
                         content: Some(ChatMessageContent::Text(text)),
                         tool_calls: Vec::new(),
                         tool_call_id: None,
+                        reasoning_content: None,
                     });
                 }
             }
             CanonicalMessageRole::Assistant => {
                 let mut text = String::new();
+                let mut reasoning = String::new();
                 let mut calls = Vec::new();
                 for part in message.parts {
                     match part {
                         CanonicalMessagePart::Text(value) => text.push_str(&value),
+                        CanonicalMessagePart::Reasoning(value) => reasoning.push_str(&value),
                         CanonicalMessagePart::Image { .. } => {
                             return Err(CoreError::protocol(
                                 "OpenAI assistant messages cannot contain image parts",
@@ -405,6 +419,11 @@ fn build_request(
                                     content: (!text.is_empty()).then_some(
                                         ChatMessageContent::Text(std::mem::take(&mut text)),
                                     ),
+                                    reasoning_content: tool_turn_reasoning(
+                                        echo_reasoning,
+                                        &calls,
+                                        &mut reasoning,
+                                    ),
                                     tool_calls: std::mem::take(&mut calls),
                                     tool_call_id: None,
                                 });
@@ -417,6 +436,7 @@ fn build_request(
                                 )?)),
                                 tool_calls: Vec::new(),
                                 tool_call_id: Some(call_id),
+                                reasoning_content: None,
                             });
                         }
                     }
@@ -426,6 +446,11 @@ fn build_request(
                         role: "assistant",
                         name: message.name.clone(),
                         content: (!text.is_empty()).then_some(ChatMessageContent::Text(text)),
+                        reasoning_content: tool_turn_reasoning(
+                            echo_reasoning,
+                            &calls,
+                            &mut reasoning,
+                        ),
                         tool_calls: calls,
                         tool_call_id: None,
                     });
@@ -451,6 +476,38 @@ fn build_request(
         tools,
         reasoning_effort,
     })
+}
+
+/// Thinking models from these vendors reject a tool-call continuation whose
+/// assistant turn omits the `reasoning_content` it streamed (DeepSeek thinking
+/// mode, Kimi thinking, GLM, MiMo, Laguna). Other endpoints may reject the
+/// unknown field, so it is only sent where required.
+fn echoes_tool_turn_reasoning(host: Option<&str>, model: &str) -> bool {
+    let host = host.unwrap_or_default().to_ascii_lowercase();
+    let model = model.to_ascii_lowercase();
+    let name = model.rsplit('/').next().unwrap_or(&model);
+    host.contains("deepseek")
+        || host.contains("bigmodel")
+        || host == "api.z.ai"
+        || host.contains("xiaomimimo")
+        || model.contains("deepseek")
+        || model.contains("kimi-k2-thinking")
+        || model.contains("kimi-k2.")
+        || model.contains("kimi-k3")
+        || name.starts_with("glm-")
+        || name.starts_with("mimo-")
+        || name.starts_with("laguna-")
+}
+
+/// Reasoning is echoed only on assistant turns that carry tool calls; the final
+/// answer's reasoning never re-enters context.
+fn tool_turn_reasoning(
+    echo_reasoning: bool,
+    calls: &[AssistantToolCall],
+    reasoning: &mut String,
+) -> Option<String> {
+    let reasoning = std::mem::take(reasoning);
+    (echo_reasoning && !calls.is_empty() && !reasoning.is_empty()).then_some(reasoning)
 }
 
 /// Separates the text of each collapsed system message. Two newlines keep the
@@ -492,6 +549,7 @@ fn merge_system_messages(messages: Vec<ChatMessage>) -> Vec<ChatMessage> {
             content: Some(ChatMessageContent::Text(texts.join(SYSTEM_MERGE_SEPARATOR))),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            reasoning_content: None,
         },
     );
     rest
@@ -947,7 +1005,8 @@ mod tests {
             vec![],
         );
         req.messages[0].name = Some("example_user".into());
-        let body = serde_json::to_value(build_request("model", None, false, req).unwrap()).unwrap();
+        let body =
+            serde_json::to_value(build_request("model", None, false, false, req).unwrap()).unwrap();
         assert_eq!(
             body["messages"][0],
             serde_json::json!({
@@ -991,7 +1050,7 @@ mod tests {
             message(CanonicalMessageRole::System, "injected later"),
             message(CanonicalMessageRole::User, "again"),
         ]);
-        let messages = messages_json(build_request("model", None, true, req).unwrap());
+        let messages = messages_json(build_request("model", None, true, false, req).unwrap());
         assert_eq!(
             messages,
             serde_json::json!([
@@ -1009,7 +1068,7 @@ mod tests {
             message(CanonicalMessageRole::User, "hello"),
             message(CanonicalMessageRole::Assistant, "hi"),
         ]);
-        let messages = messages_json(build_request("model", None, true, req).unwrap());
+        let messages = messages_json(build_request("model", None, true, false, req).unwrap());
         assert_eq!(
             messages,
             serde_json::json!([
@@ -1026,7 +1085,7 @@ mod tests {
             message(CanonicalMessageRole::User, "hi"),
         ]);
         lone.messages[0].name = Some("example_user".into());
-        let messages = messages_json(build_request("model", None, true, lone).unwrap());
+        let messages = messages_json(build_request("model", None, true, false, lone).unwrap());
         assert_eq!(
             messages,
             serde_json::json!([
@@ -1041,7 +1100,7 @@ mod tests {
             message(CanonicalMessageRole::System, "second"),
         ]);
         merged.messages[0].name = Some("example_user".into());
-        let messages = messages_json(build_request("model", None, true, merged).unwrap());
+        let messages = messages_json(build_request("model", None, true, false, merged).unwrap());
         assert_eq!(
             messages,
             serde_json::json!([
@@ -1058,7 +1117,7 @@ mod tests {
             message(CanonicalMessageRole::User, "hello"),
             message(CanonicalMessageRole::System, "injected later"),
         ]);
-        let messages = messages_json(build_request("model", None, false, req).unwrap());
+        let messages = messages_json(build_request("model", None, false, false, req).unwrap());
         assert_eq!(
             messages,
             serde_json::json!([
@@ -1093,7 +1152,7 @@ mod tests {
             message(CanonicalMessageRole::System, "mid"),
             assistant,
         ]);
-        let messages = messages_json(build_request("model", None, true, req).unwrap());
+        let messages = messages_json(build_request("model", None, true, false, req).unwrap());
         assert_eq!(
             messages,
             serde_json::json!([
@@ -1146,11 +1205,90 @@ mod tests {
             .await
     }
 
+    fn reasoning_tool_turn() -> CanonicalGenerationRequest {
+        request(
+            CanonicalMessageRole::Assistant,
+            vec![
+                CanonicalMessagePart::Reasoning("need the tool".to_owned()),
+                CanonicalMessagePart::ToolCall(tool_call(
+                    "call_1",
+                    "echo",
+                    serde_json::json!({"text": "hi"}),
+                )),
+                CanonicalMessagePart::ToolResult {
+                    call_id: "call_1".to_owned(),
+                    name: "echo".to_owned(),
+                    result: ToolResult::Success {
+                        output: serde_json::json!({"text": "hi"}),
+                        attachments: Vec::new(),
+                    },
+                },
+                CanonicalMessagePart::Reasoning("now answer".to_owned()),
+                CanonicalMessagePart::Text("done".to_owned()),
+            ],
+            vec![tool_definition()],
+        )
+    }
+
+    #[test]
+    fn reasoning_is_echoed_only_on_tool_call_turns_of_vendors_that_require_it() {
+        let messages = messages_json(
+            build_request("deepseek-chat", None, false, true, reasoning_tool_turn()).unwrap(),
+        );
+        assert_eq!(messages[0]["reasoning_content"], "need the tool");
+        assert_eq!(messages[0]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(messages[1]["role"], "tool");
+        assert_eq!(messages[2]["content"], "done");
+        assert!(messages[2].get("reasoning_content").is_none());
+
+        let messages = messages_json(
+            build_request("gpt-4o", None, false, false, reasoning_tool_turn()).unwrap(),
+        );
+        assert!(messages.as_array().unwrap().iter().all(|message| {
+            message.get("reasoning_content").is_none()
+                && message["content"] != "need the tool"
+                && message["content"] != "now answer"
+        }));
+    }
+
+    #[test]
+    fn tool_turn_reasoning_vendor_detection() {
+        for (host, model) in [
+            ("api.deepseek.com", "deepseek-chat"),
+            ("openrouter.ai", "deepseek/deepseek-v3.2"),
+            ("api.moonshot.cn", "kimi-k2-thinking"),
+            ("api.moonshot.cn", "kimi-k2.5"),
+            ("api.moonshot.cn", "kimi-k3"),
+            ("open.bigmodel.cn", "glm-4.6"),
+            ("api.z.ai", "custom"),
+            ("openrouter.ai", "z-ai/glm-4.6"),
+            ("api.xiaomimimo.com", "mimo-v2-flash"),
+            ("openrouter.ai", "laguna-1"),
+        ] {
+            assert!(
+                echoes_tool_turn_reasoning(Some(host), model),
+                "{host} {model}"
+            );
+        }
+        for (host, model) in [
+            ("api.openai.com", "gpt-5.1"),
+            ("api.moonshot.cn", "kimi-k2-0905-preview"),
+            ("api.groq.com", "openai/gpt-oss-120b"),
+            ("localhost", "qwen3-32b"),
+        ] {
+            assert!(
+                !echoes_tool_turn_reasoning(Some(host), model),
+                "{host} {model}"
+            );
+        }
+    }
+
     #[test]
     fn maps_tool_definitions_and_continuation_messages() {
         let body = build_request(
             "model",
             None,
+            false,
             false,
             request(
                 CanonicalMessageRole::Assistant,
@@ -1189,6 +1327,7 @@ mod tests {
         let body = build_request(
             "model",
             None,
+            false,
             false,
             request(
                 CanonicalMessageRole::User,
@@ -1449,7 +1588,7 @@ mod tests {
         );
         req.asset_resolver = Some(resolver);
 
-        let body = build_request("gpt-4o", None, false, req).unwrap();
+        let body = build_request("gpt-4o", None, false, false, req).unwrap();
         let json = serde_json::to_value(body).unwrap();
         let messages = json["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 1);
@@ -1485,7 +1624,7 @@ mod tests {
             }],
             vec![],
         );
-        let err = build_request("gpt-4o", None, false, req).unwrap_err();
+        let err = build_request("gpt-4o", None, false, false, req).unwrap_err();
         assert!(err.debug_context.contains("GIF format is not supported"));
     }
 
@@ -1501,7 +1640,7 @@ mod tests {
             }],
             vec![],
         );
-        let err = build_request("gpt-4o", None, false, req).unwrap_err();
+        let err = build_request("gpt-4o", None, false, false, req).unwrap_err();
         assert!(
             err.debug_context
                 .contains("Asset resolver is not available")
@@ -1518,7 +1657,7 @@ mod tests {
             vec![],
         );
         req.cancellation = Some(token);
-        let err = build_request("gpt-4o", None, false, req).unwrap_err();
+        let err = build_request("gpt-4o", None, false, false, req).unwrap_err();
         assert_eq!(err.kind, CoreErrorKind::Cancelled);
     }
 
@@ -1533,18 +1672,38 @@ mod tests {
         };
 
         // effort=Some(high) + gpt-5.1 -> "high"
-        let req1 =
-            build_request("gpt-5.1", Some(ReasoningEffort::High), false, make_req()).unwrap();
+        let req1 = build_request(
+            "gpt-5.1",
+            Some(ReasoningEffort::High),
+            false,
+            false,
+            make_req(),
+        )
+        .unwrap();
         let json1 = serde_json::to_value(req1).unwrap();
         assert_eq!(json1["reasoning_effort"], "high");
 
         // effort=Some(off) + gpt-5.1 -> "none"
-        let req2 = build_request("gpt-5.1", Some(ReasoningEffort::Off), false, make_req()).unwrap();
+        let req2 = build_request(
+            "gpt-5.1",
+            Some(ReasoningEffort::Off),
+            false,
+            false,
+            make_req(),
+        )
+        .unwrap();
         let json2 = serde_json::to_value(req2).unwrap();
         assert_eq!(json2["reasoning_effort"], "none");
 
         // effort=Some(off) + kimi-k3 -> "low"
-        let req3 = build_request("kimi-k3", Some(ReasoningEffort::Off), false, make_req()).unwrap();
+        let req3 = build_request(
+            "kimi-k3",
+            Some(ReasoningEffort::Off),
+            false,
+            false,
+            make_req(),
+        )
+        .unwrap();
         let json3 = serde_json::to_value(req3).unwrap();
         assert_eq!(json3["reasoning_effort"], "low");
 
@@ -1553,6 +1712,7 @@ mod tests {
             "deepseek-chat",
             Some(ReasoningEffort::Off),
             false,
+            false,
             make_req(),
         )
         .unwrap();
@@ -1560,7 +1720,7 @@ mod tests {
         assert!(json4.get("reasoning_effort").is_none());
 
         // effort=None -> None (field omitted)
-        let req5 = build_request("gpt-5.1", None, false, make_req()).unwrap();
+        let req5 = build_request("gpt-5.1", None, false, false, make_req()).unwrap();
         let json5 = serde_json::to_value(req5).unwrap();
         assert!(json5.get("reasoning_effort").is_none());
 
@@ -1568,6 +1728,7 @@ mod tests {
         let req6 = build_request(
             "custom-llm",
             Some(ReasoningEffort::XHigh),
+            false,
             false,
             make_req(),
         )

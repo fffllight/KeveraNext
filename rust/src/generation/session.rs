@@ -572,6 +572,9 @@ fn sync_current_response_message(
     let mut canonical_parts = response_prefix.to_vec();
     canonical_parts.extend(parts.iter().filter_map(|part| match part {
         MessagePart::Text { text } => Some(CanonicalMessagePart::Text(text.clone())),
+        MessagePart::NativeReasoning { text } => {
+            Some(CanonicalMessagePart::Reasoning(text.clone()))
+        }
         MessagePart::ToolCall { call } => Some(CanonicalMessagePart::ToolCall(call.clone())),
         MessagePart::ToolResult {
             call_id,
@@ -582,8 +585,7 @@ fn sync_current_response_message(
             name: name.clone(),
             result: result.clone(),
         }),
-        MessagePart::NativeReasoning { .. }
-        | MessagePart::TaggedDraft { .. }
+        MessagePart::TaggedDraft { .. }
         | MessagePart::Image { .. }
         | MessagePart::File { .. }
         | MessagePart::Reference { .. }
@@ -762,6 +764,40 @@ mod tests {
             vec![
                 CanonicalMessagePart::Text("original reply".to_owned()),
                 CanonicalMessagePart::Text(" continued".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn tool_turn_sync_carries_native_reasoning_before_tool_calls() {
+        let mut request = CanonicalGenerationRequest {
+            sampling: None,
+            messages: Vec::new(),
+            continuations: Vec::new(),
+            tool_definitions: Vec::new(),
+            response_message_id: "assistant-1".to_owned(),
+            asset_resolver: None,
+            cancellation: None,
+        };
+        let call = crate::tool::ToolCall {
+            id: "call_1".to_owned(),
+            name: "echo".to_owned(),
+            arguments: serde_json::json!({}),
+        };
+        let current = vec![
+            MessagePart::NativeReasoning {
+                text: "need the tool".to_owned(),
+            },
+            MessagePart::ToolCall { call: call.clone() },
+        ];
+
+        sync_current_response_message(&mut request, &[], &current);
+
+        assert_eq!(
+            request.messages[0].parts,
+            vec![
+                CanonicalMessagePart::Reasoning("need the tool".to_owned()),
+                CanonicalMessagePart::ToolCall(call),
             ]
         );
     }

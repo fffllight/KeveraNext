@@ -854,6 +854,8 @@ fn render_parts(parts: &[CanonicalMessagePart]) -> String {
     for part in parts {
         match part {
             CanonicalMessagePart::Text(text) => rendered.push(text.clone()),
+            // Assembly never produces reasoning; it only exists inside a tool loop.
+            CanonicalMessagePart::Reasoning(_) => {}
             CanonicalMessagePart::Image {
                 asset_id,
                 mime_type,

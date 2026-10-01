@@ -269,6 +269,7 @@ fn build_request(
             CanonicalMessageRole::System => {
                 for part in message.parts {
                     match part {
+                        CanonicalMessagePart::Reasoning(_) => {}
                         CanonicalMessagePart::Text(value) => {
                             if !value.is_empty() {
                                 instructions.push(value);
@@ -294,6 +295,7 @@ fn build_request(
                     let mut content_parts = Vec::new();
                     for part in message.parts {
                         match part {
+                            CanonicalMessagePart::Reasoning(_) => {}
                             CanonicalMessagePart::Text(value) => {
                                 if !value.is_empty() {
                                     content_parts
@@ -355,6 +357,7 @@ fn build_request(
                     let mut text = String::new();
                     for part in message.parts {
                         match part {
+                            CanonicalMessagePart::Reasoning(_) => {}
                             CanonicalMessagePart::Text(value) => text.push_str(&value),
                             CanonicalMessagePart::Image { .. } => unreachable!(),
                             CanonicalMessagePart::ToolCall(_)
@@ -375,6 +378,9 @@ fn build_request(
                 let mut text = String::new();
                 for part in message.parts {
                     match part {
+                        // Responses reasoning items are encrypted and cannot be rebuilt
+                        // from streamed summary text.
+                        CanonicalMessagePart::Reasoning(_) => {}
                         CanonicalMessagePart::Text(value) => text.push_str(&value),
                         CanonicalMessagePart::Image { .. } => {
                             return Err(CoreError::protocol(

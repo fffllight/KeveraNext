@@ -907,6 +907,10 @@ fn canonical_request_details(
                         "type": "text",
                         "text": redact_text(text),
                     }),
+                    CanonicalMessagePart::Reasoning(text) => json!({
+                        "type": "reasoning",
+                        "text": redact_text(text),
+                    }),
                     CanonicalMessagePart::Image {
                         asset_id,
                         mime_type,

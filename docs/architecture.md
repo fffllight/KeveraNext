@@ -545,8 +545,13 @@ an empty registry until real tools are configured.
 
 OpenAI-compatible adapters accumulate indexed `delta.tool_calls` arguments until
 the tool turn is complete, then map canonical results back to assistant
-`tool_calls` and `tool` messages. Gemini Interactions accumulates
-`function_call` argument deltas and maps canonical results to `function_result`
+`tool_calls` and `tool` messages. Within one tool loop the session carries the
+turn's streamed reasoning as a canonical `Reasoning` part; the OpenAI-compatible
+adapter echoes it as `reasoning_content` on assistant tool-call messages only for
+vendors whose thinking models require it (DeepSeek, Kimi thinking, GLM, MiMo,
+Laguna) and drops it everywhere else. History projection never carries reasoning.
+
+Gemini Interactions accumulates `function_call` argument deltas and maps canonical results to `function_result`
 steps. Gemini thought signatures and exact model steps remain opaque
 `ProviderContinuation` data; they never enter `ToolCall`, `ToolRun`, messages,
 or Flutter.

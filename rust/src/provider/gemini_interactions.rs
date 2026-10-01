@@ -388,6 +388,7 @@ fn user_step(
     let mut content = Vec::new();
     for part in &message.parts {
         match part {
+            CanonicalMessagePart::Reasoning(_) => {}
             CanonicalMessagePart::Text(text) => {
                 if !text.is_empty() {
                     content.push(InteractionContent::Text { text: text.clone() });
@@ -444,6 +445,7 @@ fn message_text(message: &CanonicalMessage) -> Result<String, CoreError> {
     for part in &message.parts {
         match part {
             CanonicalMessagePart::Text(value) => text.push_str(value),
+            CanonicalMessagePart::Reasoning(_) => {}
             CanonicalMessagePart::Image { .. } => {
                 return Err(CoreError::invalid_input(
                     "Images are not supported in system messages.",
@@ -476,6 +478,7 @@ fn replay_assistant(
                 (name.clone(), canonical_tool_result_value(result)),
             )),
             CanonicalMessagePart::Text(_)
+            | CanonicalMessagePart::Reasoning(_)
             | CanonicalMessagePart::Image { .. }
             | CanonicalMessagePart::ToolCall(_) => None,
         })
@@ -511,6 +514,8 @@ fn replay_assistant(
     let mut replayed = Vec::new();
     for part in &message.parts {
         match part {
+            // Thought steps replay with their signatures from the continuation.
+            CanonicalMessagePart::Reasoning(_) => {}
             CanonicalMessagePart::Text(text) => {
                 replayed.push(text_step(false, text.clone()));
             }
