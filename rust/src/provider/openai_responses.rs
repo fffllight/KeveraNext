@@ -240,8 +240,9 @@ struct OpenAiTool {
 fn tool_result_content(result: ToolResult) -> Result<String, CoreError> {
     match result {
         ToolResult::Success { output, .. } => serde_json::to_string(&output),
+        // debug_context holds internal diagnostics; the model only sees the message.
         ToolResult::Failure { error } => serde_json::to_string(&serde_json::json!({
-            "error": error,
+            "error": error.message,
         })),
     }
     .map_err(|error| CoreError::protocol(format!("could not encode tool result: {error}")))
@@ -830,6 +831,15 @@ where
 mod tests {
     use super::*;
     use crate::{error::CoreErrorKind, provider::CanonicalMessage, tool::ToolDefinition};
+
+    #[test]
+    fn tool_failure_sends_only_the_message_to_the_model() {
+        let content = tool_result_content(ToolResult::Failure {
+            error: crate::tool::ToolError::invalid_arguments("bad path", "secret=/data/x"),
+        })
+        .unwrap();
+        assert_eq!(content, r#"{"error":"bad path"}"#);
+    }
 
     #[test]
     fn named_messages_are_rejected_before_serialization() {
