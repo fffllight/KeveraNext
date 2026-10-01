@@ -363,9 +363,12 @@ impl Storage {
             })
             .transpose()?;
 
+        // Trigger and continue generations own the assistant message without a
+        // user turn (NULL user_message_id); only a send/edit/regenerate row names it.
         let user_message_id: Option<String> = match transaction
             .query_row(
-                "SELECT user_message_id FROM generations WHERE assistant_message_id = ?1",
+                "SELECT user_message_id FROM generations
+                 WHERE assistant_message_id = ?1 AND user_message_id IS NOT NULL",
                 [assistant_message_id],
                 |row| row.get(0),
             )

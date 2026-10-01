@@ -217,6 +217,70 @@ fn reopening_interrupts_triggered_generation_message() {
 }
 
 #[test]
+fn regenerating_continued_triggered_reply_uses_preceding_user_message() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation_id = storage.create_conversation("Test").unwrap().id;
+    let sent = storage
+        .start_generation(&conversation_id, "hello", &[], "mock")
+        .unwrap();
+    storage
+        .finish_generation(
+            &sent.generation_id,
+            &sent.assistant_message_id,
+            GenerationStatus::Failed,
+            &[],
+            None,
+        )
+        .unwrap();
+    storage
+        .delete_message_and_subsequent(&conversation_id, &sent.assistant_message_id)
+        .unwrap();
+    let triggered = storage
+        .start_triggered_generation(&conversation_id, "mock")
+        .unwrap();
+    let text = [MessagePart::Text {
+        text: "reply".to_owned(),
+    }];
+    storage
+        .finish_generation(
+            &triggered.generation_id,
+            &triggered.assistant_message_id,
+            GenerationStatus::Completed,
+            &text,
+            None,
+        )
+        .unwrap();
+    let continued = storage
+        .prepare_continue_assistant_stage_a(
+            &conversation_id,
+            &triggered.assistant_message_id,
+            "mock",
+        )
+        .unwrap();
+    storage
+        .finish_generation(
+            &continued.generation_id,
+            &triggered.assistant_message_id,
+            GenerationStatus::Completed,
+            &text,
+            None,
+        )
+        .unwrap();
+
+    let regenerated = storage
+        .prepare_regenerate_assistant_stage_a(
+            &conversation_id,
+            &triggered.assistant_message_id,
+            "mock",
+        )
+        .unwrap();
+
+    assert_eq!(regenerated.user_message_id, sent.user_message_id);
+    assert!(regenerated.preserved_prior_variant);
+}
+
+#[test]
 fn provider_continuation_is_committed_with_completed_message() {
     let directory = tempfile::tempdir().unwrap();
     let conversation_id;
