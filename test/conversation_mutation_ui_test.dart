@@ -483,6 +483,72 @@ void main() {
   );
 
   testWidgets(
+    'Continued assistant reply opens as one text in the full-screen editor',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final edits = <List<String>>[];
+      final core = FakeKeveraCore(
+        conversations: [
+          const ConversationView(
+            id: 'conv-1',
+            title: 'Chat 1',
+            isPinned: false,
+            isArchived: false,
+            createdAtMs: 0,
+            updatedAtMs: 0,
+            lastActivityAtMs: 0,
+            promptPresetId: 'preset-1',
+          ),
+        ],
+        messages: [
+          const MessageView(
+            id: 'msg-a1',
+            conversationId: 'conv-1',
+            role: MessageRoleView.assistant,
+            status: MessageStatusView.complete,
+            parts: [
+              MessagePartView(kind: MessagePartKindView.text, text: 'Once'),
+              MessagePartView(kind: MessagePartKindView.text, text: ' upon'),
+            ],
+            createdAtMs: 0,
+          ),
+        ],
+        onEditAssistantMessage: (convId, msgId, text) async {
+          edits.add([convId, msgId, text]);
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            core: core,
+            credentialStore: ProviderCredentialStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bubbleFinder = find.byType(AnimatedContainer).first;
+      await tester.tapAt(tester.getTopLeft(bubbleFinder) + const Offset(8, 8));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit message'));
+      await tester.pumpAndSettle();
+
+      final field = tester.widget<TextField>(find.byType(TextField).last);
+      expect(field.controller!.text, 'Once upon');
+
+      await tester.enterText(find.byType(TextField).last, 'Once upon a time');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(edits, [
+        ['conv-1', 'msg-a1', 'Once upon a time'],
+      ]);
+      expect(find.text('Save'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'Delete confirmation renders external tool side-effect warning when downstream tools exist',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
@@ -1010,6 +1076,7 @@ class FakeKeveraCore implements KeveraCore {
     this.onDeleteMessageAndSubsequent,
     this.onSendMessage,
     this.onEditUserMessageAndRegenerate,
+    this.onEditAssistantMessage,
   });
 
   final List<ConversationView> conversations;
@@ -1039,6 +1106,12 @@ class FakeKeveraCore implements KeveraCore {
     List<String> newImagePaths,
   )?
   onEditUserMessageAndRegenerate;
+  final Future<void> Function(
+    String conversationId,
+    String assistantMessageId,
+    String text,
+  )?
+  onEditAssistantMessage;
   List<String>? lastRetainedAssetIds;
 
   @override
@@ -1206,6 +1279,19 @@ class FakeKeveraCore implements KeveraCore {
     if (onEditUserMessage != null) {
       await onEditUserMessage!(conversationId, userMessageId, text);
     }
+  }
+
+  @override
+  Future<void> editAssistantMessage({
+    required String conversationId,
+    required String assistantMessageId,
+    required String text,
+  }) async {
+    await onEditAssistantMessage?.call(
+      conversationId,
+      assistantMessageId,
+      text,
+    );
   }
 
   @override

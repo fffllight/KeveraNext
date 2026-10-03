@@ -862,6 +862,7 @@ Key invariants:
 - **Atomic asset retention & pruning**: Retained assets stay in SQLite; unreferenced image files on disk are cleanly removed only after transaction commit.
 - **Busy guard**: Mutations requested while a generation is active on the same conversation are rejected with a structured `CoreErrorKind::ConversationBusy` error.
 - **User edit & assistant regenerate**: Users can edit text and add/remove image attachments with "Save & Regenerate" or "Save only". Assistant messages offer "Regenerate" when complete and "Retry" when failed/interrupted/cancelled.
+- **Assistant reply edit**: A complete assistant message can be rewritten in place (`edit_assistant_message`) without truncation or regeneration. All text parts — one per continuation for a continued reply — collapse into a single text part at the first text position; reasoning, tool and attachment parts are kept. Only results derived from that message's old text are dropped (its provider continuation and chat suggestions); downstream turns, scene state and swipe siblings are untouched.
 
 ## Generation interactions (swipe / continue / impersonate)
 

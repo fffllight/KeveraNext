@@ -107,6 +107,27 @@ pub(super) fn load_parts(
     .collect()
 }
 
+/// Replaces every text part with `text` at the first text position, so a
+/// continued reply (one text part per continuation) collapses into one.
+/// Reasoning, tool and attachment parts keep their order.
+pub(crate) fn replace_text_parts(parts: &[MessagePart], text: String) -> Vec<MessagePart> {
+    let mut text = Some(text);
+    let mut replaced = Vec::with_capacity(parts.len());
+    for part in parts {
+        if matches!(part, MessagePart::Text { .. }) {
+            if let Some(text) = text.take() {
+                replaced.push(MessagePart::Text { text });
+            }
+        } else {
+            replaced.push(part.clone());
+        }
+    }
+    if let Some(text) = text {
+        replaced.insert(0, MessagePart::Text { text });
+    }
+    replaced
+}
+
 pub(crate) fn insert_parts(
     connection: &Connection,
     message_id: &str,

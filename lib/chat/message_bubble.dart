@@ -87,6 +87,11 @@ class MessageBubble extends StatelessWidget {
     return buffer.toString().trim();
   }
 
+  bool get _canEdit =>
+      onEdit != null &&
+      (message.role == MessageRoleView.user ||
+          message.status == MessageStatusView.complete);
+
   bool get _hasActions {
     if (!actionsEnabled) return false;
     final isUser = message.role == MessageRoleView.user;
@@ -96,6 +101,7 @@ class MessageBubble extends StatelessWidget {
       if (message.status == MessageStatusView.complete) {
         return onRegenerate != null ||
             onContinue != null ||
+            onEdit != null ||
             onDelete != null ||
             _extractText().isNotEmpty;
       } else {
@@ -224,7 +230,7 @@ class MessageBubble extends StatelessWidget {
                     titleWidget: Text(context.l10n.quoteReply),
                     showChevron: false,
                   ),
-                if (isUser && onEdit != null)
+                if (_canEdit)
                   KeListRow(
                     leading: const Icon(Icons.edit_outlined),
                     onTap: () {
@@ -550,7 +556,7 @@ class MessageBubble extends StatelessWidget {
             Clipboard.setData(ClipboardData(text: text));
             HapticFeedback.selectionClick();
           }),
-        if (isUser && onEdit != null)
+        if (_canEdit)
           action(context.l10n.editMessage, Icons.edit_outlined, onEdit!),
         if (!isUser &&
             message.status == MessageStatusView.complete &&

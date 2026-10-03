@@ -871,7 +871,18 @@ void main() {
             composer().composer.text = 'pending draft';
             composer().onSendMessage();
           case 'edit':
-            timeline().onEdit(message);
+            // Composer editing is the user-message path; replies use the
+            // full-screen editor.
+            timeline().onEdit(
+              MessageView(
+                id: message.id,
+                conversationId: message.conversationId,
+                role: MessageRoleView.user,
+                status: MessageStatusView.complete,
+                parts: message.parts,
+                createdAtMs: message.createdAtMs,
+              ),
+            );
             await tester.pump();
             composer().composer.text = 'edited draft';
             composer().onSaveEditAndRegenerate();

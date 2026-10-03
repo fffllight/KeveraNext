@@ -325,6 +325,103 @@ fn provider_continuation_is_committed_with_completed_message() {
 }
 
 #[test]
+fn edit_assistant_message_collapses_text_and_drops_stale_continuation() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation_id = storage.create_conversation("Test").unwrap().id;
+    let started = storage
+        .start_generation(&conversation_id, "hello", &[], "gemini_interactions")
+        .unwrap();
+    let continuation = ProviderContinuation {
+        owner_message_id: started.assistant_message_id.clone(),
+        provider: "gemini_interactions".to_owned(),
+        model: "gemini-test".to_owned(),
+        schema_version: 1,
+        payload: "{\"steps\":[]}".to_owned(),
+    };
+    // Shape of a continued reply: one text part per continuation.
+    storage
+        .finish_generation_with_continuation(
+            &started.generation_id,
+            &started.assistant_message_id,
+            GenerationStatus::Completed,
+            &[
+                MessagePart::NativeReasoning {
+                    text: "think".to_owned(),
+                },
+                MessagePart::Text {
+                    text: "Once upon".to_owned(),
+                },
+                MessagePart::Text {
+                    text: " a time".to_owned(),
+                },
+            ],
+            None,
+            Some(&continuation),
+            None,
+        )
+        .unwrap();
+
+    let user_message_id = started.user_message_id.clone().unwrap();
+    assert!(
+        storage
+            .edit_assistant_message(&conversation_id, &user_message_id, "nope")
+            .is_err()
+    );
+    assert!(
+        storage
+            .edit_assistant_message(&conversation_id, &started.assistant_message_id, "  ")
+            .is_err()
+    );
+
+    storage
+        .edit_assistant_message(
+            &conversation_id,
+            &started.assistant_message_id,
+            "Once upon a midnight",
+        )
+        .unwrap();
+    drop(storage);
+
+    let reopened = Storage::open(directory.path()).unwrap();
+    let messages = reopened.load_messages(&conversation_id).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1].status, MessageStatus::Complete);
+    assert_eq!(
+        messages[1].parts,
+        vec![
+            MessagePart::NativeReasoning {
+                text: "think".to_owned(),
+            },
+            MessagePart::Text {
+                text: "Once upon a midnight".to_owned(),
+            },
+        ]
+    );
+    assert!(
+        reopened
+            .load_provider_continuations(&conversation_id, "gemini_interactions")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn edit_assistant_message_rejects_incomplete_reply() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::open(directory.path()).unwrap();
+    let conversation_id = storage.create_conversation("Test").unwrap().id;
+    let started = storage
+        .start_generation(&conversation_id, "hello", &[], "mock")
+        .unwrap();
+    assert!(
+        storage
+            .edit_assistant_message(&conversation_id, &started.assistant_message_id, "x")
+            .is_err()
+    );
+}
+
+#[test]
 fn tool_run_lifecycle_survives_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let generation_id;

@@ -2169,6 +2169,16 @@ impl KeveraCore {
         )
     }
 
+    pub fn edit_assistant_message(
+        &self,
+        conversation_id: String,
+        assistant_message_id: String,
+        text: String,
+    ) -> Result<(), CoreError> {
+        self.inner
+            .edit_assistant_message(conversation_id, assistant_message_id, text)
+    }
+
     pub fn regenerate_assistant(
         &self,
         conversation_id: String,

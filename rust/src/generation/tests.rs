@@ -4307,6 +4307,58 @@ async fn edit_user_without_regenerate_truncates_and_updates_content() {
 }
 
 #[tokio::test]
+async fn edit_assistant_message_rewrites_continued_reply_in_place() {
+    let (_dir, core, conv_id) = test_core();
+
+    let (s1, mut r1) = mpsc::unbounded_channel();
+    core.start_generation(
+        conv_id.clone(),
+        "Hello".into(),
+        vec![],
+        Arc::new(ChannelSink(s1)),
+    )
+    .unwrap();
+    run_to_completion(&mut r1).await;
+    let a1_id = core.storage.load_messages(&conv_id).unwrap()[1].id.clone();
+
+    let (s2, mut r2) = mpsc::unbounded_channel();
+    core.continue_generation(conv_id.clone(), a1_id.clone(), Arc::new(ChannelSink(s2)))
+        .unwrap();
+    while !matches!(next_event(&mut r2).await, GenerationEvent::Completed { .. }) {}
+    let continued = core.storage.load_messages(&conv_id).unwrap();
+    let text_parts = continued[1]
+        .parts
+        .iter()
+        .filter(|part| matches!(part, MessagePart::Text { .. }))
+        .count();
+    assert!(text_parts > 1, "continue should append a text part");
+
+    let (s3, mut r3) = mpsc::unbounded_channel();
+    core.start_generation(
+        conv_id.clone(),
+        "Next".into(),
+        vec![],
+        Arc::new(ChannelSink(s3)),
+    )
+    .unwrap();
+    run_to_completion(&mut r3).await;
+
+    core.edit_assistant_message(conv_id.clone(), a1_id.clone(), "Edited reply".into())
+        .unwrap();
+
+    let messages = core.storage.load_messages(&conv_id).unwrap();
+    assert_eq!(messages.len(), 4, "editing a reply must not truncate");
+    assert_eq!(messages[1].id, a1_id);
+    assert_eq!(messages[1].status, MessageStatus::Complete);
+    assert_eq!(
+        messages[1].parts,
+        vec![MessagePart::Text {
+            text: "Edited reply".into()
+        }]
+    );
+}
+
+#[tokio::test]
 async fn regenerate_assistant_replaces_response_and_uses_latest_prompt_config() {
     let (_dir, core, conv_id) = test_core();
 

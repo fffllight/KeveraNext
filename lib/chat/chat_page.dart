@@ -13,6 +13,7 @@ import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/chat/chat_model_tasks.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
+import 'package:kevera_next/chat/message_text_editor_page.dart';
 import 'package:kevera_next/chat/live_message_projection.dart';
 import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
@@ -407,6 +408,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_generating) {
       return;
     }
+    if (message.role == MessageRoleView.assistant) {
+      unawaited(_editAssistantMessage(message));
+      return;
+    }
     final retained = <RetainedAsset>[];
     var text = '';
     for (final part in message.parts) {
@@ -427,6 +432,48 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _composer.text = text;
     });
     _composerFocus.requestFocus();
+  }
+
+  Future<void> _editAssistantMessage(MessageView message) async {
+    final conversation = _conversation;
+    if (conversation == null ||
+        message.status != MessageStatusView.complete ||
+        await _tavernKey.currentState?.checkpoint() == false ||
+        !mounted) {
+      return;
+    }
+    if (_editingMessageId != null) _cancelEditing();
+    // A continued reply stores each continuation as its own text part; the
+    // continuation resumes mid-text, so the parts join without a separator.
+    final text = message.parts
+        .where((part) => part.kind == MessagePartKindView.text)
+        .map((part) => part.text ?? '')
+        .join();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (pageContext) => MessageTextEditorPage(
+          initialText: text,
+          onSave: (newText) async {
+            final l10n = pageContext.l10n;
+            try {
+              await widget.core.editAssistantMessage(
+                conversationId: conversation.id,
+                assistantMessageId: message.id,
+                text: newText,
+              );
+            } on Object catch (error) {
+              return error is CoreError
+                  ? coreErrorMessage(l10n, error)
+                  : l10n.saveEditFailed;
+            }
+            if (mounted) {
+              unawaited(_reloadMessages(projectionEpoch: _projectionEpoch));
+            }
+            return null;
+          },
+        ),
+      ),
+    );
   }
 
   Future<bool> _checkToolActivity(
@@ -1812,12 +1859,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 Navigator.of(context).pop();
                 _quoteMessage(text);
               },
-              onEdit: message.role == MessageRoleView.user
-                  ? () {
-                      Navigator.of(context).pop();
-                      _startEditing(message);
-                    }
-                  : null,
+              onEdit: () {
+                Navigator.of(context).pop();
+                _startEditing(message);
+              },
               onRegenerate: () {
                 Navigator.of(context).pop();
                 unawaited(_regenerateAssistant(message));

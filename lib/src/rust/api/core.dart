@@ -215,6 +215,12 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<PromptPresetView> duplicatePromptPreset({required String id});
 
+  Future<void> editAssistantMessage({
+    required String conversationId,
+    required String assistantMessageId,
+    required String text,
+  });
+
   Future<void> editUserMessage({
     required String conversationId,
     required String userMessageId,

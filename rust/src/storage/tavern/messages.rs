@@ -5,7 +5,7 @@ use crate::{
     storage::{
         Storage,
         context_summary::fingerprint,
-        message::{insert_parts, load_messages, load_parts},
+        message::{insert_parts, load_messages, load_parts, replace_text_parts},
     },
     tavern::{TavernVariableScope, TavernVariableSnapshot, TavernVariableVersion},
 };
@@ -494,23 +494,7 @@ impl Storage {
                 ));
             }
             if let Some(value) = change.text {
-                let mut inserted = false;
-                let mut parts = Vec::new();
-                for part in &message.parts {
-                    if matches!(part, MessagePart::Text { .. }) {
-                        if !inserted {
-                            parts.push(MessagePart::Text {
-                                text: value.clone(),
-                            });
-                            inserted = true;
-                        }
-                    } else {
-                        parts.push(part.clone());
-                    }
-                }
-                if !inserted {
-                    parts.insert(0, MessagePart::Text { text: value });
-                }
+                let parts = replace_text_parts(&message.parts, value);
                 transaction.execute(
                     "DELETE FROM message_parts WHERE message_id=?1",
                     [&change.id],

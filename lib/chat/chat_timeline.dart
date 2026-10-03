@@ -128,9 +128,7 @@ class ChatTimeline extends StatelessWidget {
             ? _tokenUsageText(context)
             : null,
         sceneStateRefreshEpoch: sceneStateRefreshEpoch,
-        onEdit: message.role == MessageRoleView.user
-            ? () => onEdit(message)
-            : null,
+        onEdit: () => onEdit(message),
         onRegenerate: message.role == MessageRoleView.assistant
             ? () => onRegenerate(message)
             : null,

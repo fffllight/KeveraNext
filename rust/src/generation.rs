@@ -689,6 +689,17 @@ impl CoreInner {
         )
     }
 
+    pub fn edit_assistant_message(
+        self: &Arc<Self>,
+        conversation_id: String,
+        assistant_message_id: String,
+        new_text: String,
+    ) -> Result<(), CoreError> {
+        let _reservation = self.reserve_conversation(&conversation_id)?;
+        self.storage
+            .edit_assistant_message(&conversation_id, &assistant_message_id, &new_text)
+    }
+
     pub fn regenerate_assistant(
         self: &Arc<Self>,
         conversation_id: String,

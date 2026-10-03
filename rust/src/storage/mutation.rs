@@ -4,7 +4,7 @@ use uuid::Uuid;
 use super::{
     StartedGeneration, Storage,
     asset::prune_unreferenced_assets,
-    message::{insert_parts, reindex_message_attachments},
+    message::{insert_parts, load_parts, reindex_message_attachments, replace_text_parts},
     now_ms,
 };
 use crate::{
@@ -298,6 +298,73 @@ impl Storage {
             let _ = self.asset_store.delete_file(&path);
         }
         Ok(started)
+    }
+
+    /// Rewrites the visible text of a complete assistant reply in place.
+    /// Downstream messages stay; only results derived from the old text of
+    /// this message (provider replay payload, suggestions) are discarded.
+    pub fn edit_assistant_message(
+        &self,
+        conversation_id: &str,
+        assistant_message_id: &str,
+        new_text: &str,
+    ) -> Result<(), CoreError> {
+        if new_text.trim().is_empty() {
+            return Err(CoreError::invalid_input("Message cannot be empty."));
+        }
+        let now = now_ms()?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction()?;
+
+        let (role, status): (String, String) = transaction
+            .query_row(
+                "SELECT role, status FROM messages WHERE id = ?1 AND conversation_id = ?2",
+                params![assistant_message_id, conversation_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::invalid_input("Assistant message does not exist."))?;
+        if role != MessageRole::Assistant.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only assistant messages can be edited here.",
+            ));
+        }
+        if status != MessageStatus::Complete.as_str() {
+            return Err(CoreError::invalid_input(
+                "Only complete messages can be edited.",
+            ));
+        }
+
+        let parts = replace_text_parts(
+            &load_parts(&transaction, assistant_message_id)?,
+            new_text.to_owned(),
+        );
+        transaction.execute(
+            "DELETE FROM message_parts WHERE message_id = ?1",
+            [assistant_message_id],
+        )?;
+        insert_parts(&transaction, assistant_message_id, &parts)?;
+        super::search::index_completed_assistant_message_parts(
+            &transaction,
+            conversation_id,
+            assistant_message_id,
+            &parts,
+        )?;
+        // Native replay payloads embed the original reply text.
+        transaction.execute(
+            "DELETE FROM provider_continuations WHERE owner_message_id = ?1",
+            [assistant_message_id],
+        )?;
+        transaction.execute(
+            "DELETE FROM chat_suggestions WHERE message_id = ?1",
+            [assistant_message_id],
+        )?;
+        transaction.execute(
+            "UPDATE conversations SET updated_at_ms = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+        transaction.commit()?;
+        Ok(())
     }
 
     /// Phase 17 swipe semantics: regenerating a `Complete` assistant message
