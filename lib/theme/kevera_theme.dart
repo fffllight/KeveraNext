@@ -3,9 +3,7 @@ import 'package:flutter/material.dart';
 import 'tokens/ke_tokens.dart';
 import 'tokens/ke_typography.dart';
 
-export 'glass/ke_glass_surface.dart';
-
-export 'glass/ke_liquid_glass_filter.dart';
+export 'ke_surface.dart';
 export 'tokens/ke_colors.dart';
 export 'tokens/ke_motion.dart';
 export 'tokens/ke_radii.dart';

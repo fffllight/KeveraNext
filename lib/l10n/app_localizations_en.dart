@@ -92,7 +92,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get referenceAndroidLiquidGlassDescription =>
-      'Reference for liquid glass shading and bottom navigation interactions; some algorithms adapted to Flutter/Impeller.';
+      'Reference for the bottom navigation drag and spring interactions.';
 
   @override
   String get referenceZeroAI => 'ZeroAI';

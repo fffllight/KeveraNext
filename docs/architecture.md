@@ -1138,7 +1138,7 @@ Key invariants:
   - `KeTabBar` provides floating Liquid Glass navigation above the extended body, keeping safe-area insets and 44dp tap targets.
   - Tab state is ephemeral widget state; durable truth stays in `KeveraCore`.
 
-## Design System: Tokens, Liquid Glass, and UI Kit
+## Design System: Tokens, Surfaces, and UI Kit
 
 Phase 16 introduces a token-first design system while leaving all durable business semantics in Rust:
 
@@ -1147,14 +1147,12 @@ KeTokens (ThemeExtension: colors / spacing / radii / typography / motion / sizes
         ↓ consumed by
 kevera_theme.dart (light/dark ThemeData) · lib/ui_kit/ primitives · migrated feature pages
         ↓ renders as
-KeGlassSurface (8 whitelisted roles) → KeveraLiquidGlassFilter (Impeller .frag, cached FragmentProgram)
-                                     → fallback: plain BackdropFilter blur
+KeSurface (8 roles) → opaque `floating` fill + border + shadow
 ```
 
 Key invariants:
 - **Single Styling Authority**: `KeTokens` (registered as a `ThemeExtension`) is the only source of color, spacing, radius, typography, motion, and size values; migrated widgets must not carry hardcoded palettes.
-- **Liquid Glass Boundary**: `KeGlassSurface` is the only sanctioned glass material. Its 8 whitelisted roles (`navigation`, `tabBar`, `composer`, `sheet`, `popover`, `contextMenu`, `shortInteractionControls`, `overlayClear`) resolve blur/refraction/tint/highlight/saturation specs from tokens; ad-hoc glass parameters are forbidden.
-- **Graceful Degradation**: when the Impeller fragment program cannot be loaded, `KeveraLiquidGlassFilter` falls back to a plain `BackdropFilter` blur rather than a broken or blank surface.
+- **Floating Surface Boundary**: `KeSurface` is the only sanctioned floating material. Its 8 roles (`navigation`, `tabBar`, `composer`, `sheet`, `popover`, `contextMenu`, `shortInteractionControls`, `overlayClear`) resolve shape from tokens and fill with the opaque `floating` color. Floating surfaces do not use `BackdropFilter`: the earlier Liquid Glass material paid a per-surface backdrop readback and blur every frame over scrolling content, which was too expensive on device.
 - **UI Kit Ownership**: `lib/ui_kit/` primitives (`KeButton`, `KeIconButton`, `KeCard`, `KeListGroup`/`KeListRow`, `KeSwitch`, `KeSegmentedControl`, `KeMenuButton`, `KeAppBar`) are the shared widget vocabulary; feature pages compose them instead of re-deriving Material styling.
 - **Restyle-Only Migration**: migrating remaining surfaces to tokens/ui_kit changes presentation only — no `flutter_rust_bridge` call path, state coordination, or domain logic may change during the migration.
 

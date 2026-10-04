@@ -3,8 +3,8 @@
 Repository: <https://github.com/fffllight/KeveraNext>
 
 The application is named Kevera. Settings → About displays application information
-and reference projects/specifications, including AndroidLiquidGlass algorithm
-attribution. Repository, package, and Android application identifiers are unchanged.
+and reference projects/specifications, including the AndroidLiquidGlass
+interaction reference. Repository, package, and Android application identifiers are unchanged.
 
 ## SillyTavern interoperability
 
@@ -266,12 +266,10 @@ unassigned.
 66. Design token system (`lib/theme/tokens/`): `KeTokens` ThemeExtension bundling color, spacing, radius,
     typography, motion, and size tokens, wired into `kevera_theme.dart` light/dark `ThemeData` with a
     brightness-based default token fallback and a `BuildContext.keTokens` accessor.
-67. Impeller Liquid Glass foundation: `assets/shaders/kevera_liquid_glass.frag` fragment shader (registered in
-    `pubspec.yaml`), `KeveraLiquidGlassFilter` with a single cached `FragmentProgram` and per-instance
-    `KeveraLiquidGlassSpec` (blur, refraction, tint, highlight, saturation), and `KeGlassSurface` as the semantic
-    material component with 8 whitelisted roles (`navigation`, `tabBar`, `composer`, `sheet`, `popover`,
-    `contextMenu`, `shortInteractionControls`, `overlayClear`) resolving role-specific specs from tokens,
-    degrading to plain `BackdropFilter` blur when the fragment program cannot be loaded.
+67. Floating surface material: `KeSurface` with 8 roles (`navigation`, `tabBar`, `composer`, `sheet`, `popover`,
+    `contextMenu`, `shortInteractionControls`, `overlayClear`) resolving shape from tokens and filling with the
+    opaque `floating` color token. The earlier Impeller Liquid Glass shader/`BackdropFilter` material was removed
+    because per-surface backdrop readback cost too much GPU time over scrolling content.
 68. UI kit primitives (`lib/ui_kit/`): tactile `KeButton` / `KeIconButton`, `KeCard`, `KeListGroup` / `KeListRow`,
     `KeSwitch`, `KeSegmentedControl`, `KeMenuButton`, and `KeAppBar`, all token-driven with 44dp minimum
     tap targets and covered by `test/ui_kit_test.dart`.
@@ -453,8 +451,7 @@ The milestone is accepted when:
 
 Phase 16 (Liquid Glass UI refresh) additionally requires:
 - `KeTokens` is the single styling authority: migrated surfaces consume tokens (directly or via ui_kit) instead of hardcoded per-widget palettes;
-- `KeveraLiquidGlassFilter` degrades to a plain `BackdropFilter` blur when the Impeller fragment program fails to load, never to a blank or broken surface;
-- `KeGlassSurface` roles are the only sanctioned Liquid Glass materials; new glass surfaces must pick a whitelisted role rather than inventing ad-hoc blur parameters;
+- `KeSurface` roles are the only sanctioned floating materials; floating surfaces are opaque and must not use `BackdropFilter`;
 - `KeTabBar` floats above `extendBody` content, respects safe-area insets, and keeps 44dp minimum tap targets;
 - migrated pages keep their existing `flutter_rust_bridge` read/write paths — the migration restyles widgets only and introduces no new state source;
 - `flutter analyze` and `flutter test` remain green across the migration.

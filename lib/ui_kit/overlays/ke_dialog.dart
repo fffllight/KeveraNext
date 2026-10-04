@@ -22,8 +22,8 @@ class KeDialog extends StatelessWidget {
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
-        child: KeGlassSurface(
-          role: KeGlassRole.popover,
+        child: KeSurface(
+          role: KeSurfaceRole.popover,
           borderRadius: BorderRadius.circular(tokens.radii.sheet),
           child: Padding(
             padding: EdgeInsets.all(tokens.spacing.xl),

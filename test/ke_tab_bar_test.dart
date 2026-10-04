@@ -32,7 +32,6 @@ void main() {
     required ValueChanged<int> onSelected,
     List<KeTabItem> items = defaultItems,
     bool isMinimized = false,
-    bool forceGlassFallback = false,
     TextDirection textDirection = TextDirection.ltr,
   }) {
     return MaterialApp(
@@ -45,7 +44,6 @@ void main() {
             child: KeTabBar(
               currentIndex: currentIndex,
               isMinimized: isMinimized,
-              forceGlassFallback: forceGlassFallback,
               items: items,
               onSelected: onSelected,
             ),
@@ -59,8 +57,14 @@ void main() {
   Finder wineLayer() => find.byKey(const ValueKey('ke-tab-wine-layer'));
   Finder neutralLayer() => find.byKey(const ValueKey('ke-tab-neutral-layer'));
   Finder lens() => find.byKey(const ValueKey('ke-tab-selection-lens'));
-  Finder lensFilter() =>
-      find.byKey(const ValueKey('ke-tab-selection-lens-filter'));
+  Color lensTint(WidgetTester tester) => tester
+      .widget<ColoredBox>(
+        find.descendant(
+          of: find.byKey(const ValueKey('ke-tab-selection-lens-fill')),
+          matching: find.byType(ColoredBox),
+        ),
+      )
+      .color;
 
   testWidgets('expanded geometry matches the HyperOS device reference', (
     tester,
@@ -488,7 +492,7 @@ void main() {
     );
   });
 
-  testWidgets('one press progress drives lens optics and returns to rest', (
+  testWidgets('one press progress drives lens tint and returns to rest', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -496,16 +500,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final restFilter = tester.widget<KeveraLiquidGlassFilter>(lensFilter());
-    expect(restFilter.spec.dispersion, closeTo(0.04, 0.001));
-    expect(restFilter.spec.innerShadowAlpha, closeTo(0, 0.001));
+    final restTint = lensTint(tester);
 
     final gesture = await tester.startGesture(tester.getCenter(item(0)));
     await tester.pump(const Duration(milliseconds: 80));
     await tester.pump(const Duration(milliseconds: 80));
-    final pressedFilter = tester.widget<KeveraLiquidGlassFilter>(lensFilter());
-    expect(pressedFilter.spec.dispersion, greaterThan(0.4));
-    expect(pressedFilter.spec.innerShadowAlpha, greaterThan(0.08));
+    expect(lensTint(tester).a, greaterThan(restTint.a));
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -518,9 +518,7 @@ void main() {
 
     await gesture.up();
     await tester.pumpAndSettle();
-    final releasedFilter = tester.widget<KeveraLiquidGlassFilter>(lensFilter());
-    expect(releasedFilter.spec.dispersion, closeTo(0.04, 0.001));
-    expect(releasedFilter.spec.innerShadowAlpha, closeTo(0, 0.001));
+    expect(lensTint(tester).a, closeTo(restTint.a, 0.001));
   });
 
   testWidgets('RTL mirrors lens placement and logical drag direction', (
@@ -562,38 +560,4 @@ void main() {
       closeTo(tester.getCenter(item(2)).dx, 0.1),
     );
   });
-
-  testWidgets(
-    'forced shader fallback preserves drag selection and Wine state',
-    (tester) async {
-      int selectedIndex = 0;
-
-      await tester.pumpWidget(
-        StatefulBuilder(
-          builder: (context, setState) => buildTestTabBar(
-            currentIndex: selectedIndex,
-            forceGlassFallback: true,
-            onSelected: (index) => setState(() => selectedIndex = index),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        tester.widget<KeveraLiquidGlassFilter>(lensFilter()).forceFallback,
-        isTrue,
-      );
-      await tester.drag(item(0), const Offset(150, 0));
-      await tester.pumpAndSettle();
-
-      expect(selectedIndex, 1);
-      expect(
-        find.descendant(
-          of: wineLayer(),
-          matching: find.byIcon(Icons.person_rounded),
-        ),
-        findsOneWidget,
-      );
-    },
-  );
 }

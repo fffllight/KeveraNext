@@ -41,8 +41,8 @@ class _KeRefreshState extends State<KeRefresh> {
           right: 0,
           child: IgnorePointer(
             child: Center(
-              child: KeGlassSurface(
-                role: KeGlassRole.shortInteractionControls,
+              child: KeSurface(
+                role: KeSurfaceRole.shortInteractionControls,
                 borderRadius: BorderRadius.circular(
                   context.keTokens.radii.full,
                 ),

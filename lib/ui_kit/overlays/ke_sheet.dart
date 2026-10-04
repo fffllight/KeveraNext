@@ -22,8 +22,8 @@ Future<T?> showKeSheet<T>({
                   MediaQuery.viewInsetsOf(context).bottom) *
               0.9,
         ),
-        child: KeGlassSurface(
-          role: KeGlassRole.sheet,
+        child: KeSurface(
+          role: KeSurfaceRole.sheet,
           child: ClipRRect(
             borderRadius: BorderRadius.vertical(
               top: Radius.circular(tokens.radii.sheet),

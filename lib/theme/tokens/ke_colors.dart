@@ -22,9 +22,7 @@ class KeColorTokens {
     required this.tertiaryAccent,
     required this.userBubble,
     required this.assistantBubble,
-    required this.glassFill,
-    required this.glassTint,
-    required this.glassHighlight,
+    required this.floating,
     required this.isDark,
   });
 
@@ -46,9 +44,9 @@ class KeColorTokens {
   final Color tertiaryAccent;
   final Color userBubble;
   final Color assistantBubble;
-  final Color glassFill;
-  final Color glassTint;
-  final Color glassHighlight;
+
+  /// Opaque fill for floating bars, sheets, menus and controls.
+  final Color floating;
   final bool isDark;
 
   factory KeColorTokens.light() {
@@ -71,9 +69,7 @@ class KeColorTokens {
       tertiaryAccent: Color(0xFF5F6E86),
       userBubble: Color(0xFFE9E3DE),
       assistantBubble: Color(0xFFF7F3EE),
-      glassFill: Color(0xCCF2F0EA),
-      glassTint: Color(0x086D4B57),
-      glassHighlight: Color(0x60FFFFFF),
+      floating: Color(0xFFFFFFFF),
       isDark: false,
     );
   }
@@ -98,9 +94,7 @@ class KeColorTokens {
       tertiaryAccent: Color(0xFFB7C6E0),
       userBubble: Color(0xFF31282B),
       assistantBubble: Color(0xFF211E1B),
-      glassFill: Color(0xCC1B1917),
-      glassTint: Color(0x0DE0B6C4),
-      glassHighlight: Color(0x33FFFFFF),
+      floating: Color(0xFF211E1B),
       isDark: true,
     );
   }
@@ -124,9 +118,7 @@ class KeColorTokens {
     Color? tertiaryAccent,
     Color? userBubble,
     Color? assistantBubble,
-    Color? glassFill,
-    Color? glassTint,
-    Color? glassHighlight,
+    Color? floating,
     bool? isDark,
   }) {
     return KeColorTokens(
@@ -148,9 +140,7 @@ class KeColorTokens {
       tertiaryAccent: tertiaryAccent ?? this.tertiaryAccent,
       userBubble: userBubble ?? this.userBubble,
       assistantBubble: assistantBubble ?? this.assistantBubble,
-      glassFill: glassFill ?? this.glassFill,
-      glassTint: glassTint ?? this.glassTint,
-      glassHighlight: glassHighlight ?? this.glassHighlight,
+      floating: floating ?? this.floating,
       isDark: isDark ?? this.isDark,
     );
   }
@@ -179,9 +169,7 @@ class KeColorTokens {
       tertiaryAccent: Color.lerp(tertiaryAccent, other.tertiaryAccent, t)!,
       userBubble: Color.lerp(userBubble, other.userBubble, t)!,
       assistantBubble: Color.lerp(assistantBubble, other.assistantBubble, t)!,
-      glassFill: Color.lerp(glassFill, other.glassFill, t)!,
-      glassTint: Color.lerp(glassTint, other.glassTint, t)!,
-      glassHighlight: Color.lerp(glassHighlight, other.glassHighlight, t)!,
+      floating: Color.lerp(floating, other.floating, t)!,
       isDark: t < 0.5 ? isDark : other.isDark,
     );
   }

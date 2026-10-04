@@ -7,8 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/platform/display_activity.dart';
 
-import '../theme/glass/ke_glass_surface.dart';
-import '../theme/glass/ke_liquid_glass_filter.dart';
+import '../theme/ke_surface.dart';
 import '../theme/tokens/ke_tokens.dart';
 
 class KeTabItem {
@@ -67,7 +66,7 @@ final SpringDescription _wobbleSpring = SpringDescription.withDampingRatio(
 
 const Tolerance _lensTolerance = Tolerance(distance: 0.001, velocity: 0.01);
 
-/// Floating Liquid Glass navigation bar inspired by iOS 26 and Kyant's
+/// Floating navigation bar inspired by iOS 26 and Kyant's
 /// AndroidLiquidGlass `LiquidBottomTabs` interaction/layer model.
 class KeTabBar extends StatefulWidget {
   const KeTabBar({
@@ -76,7 +75,6 @@ class KeTabBar extends StatefulWidget {
     required this.currentIndex,
     required this.onSelected,
     this.isMinimized = false,
-    this.forceGlassFallback = false,
   }) : assert(items.length >= 2),
        assert(currentIndex >= 0 && currentIndex < items.length);
 
@@ -84,9 +82,6 @@ class KeTabBar extends StatefulWidget {
   final int currentIndex;
   final ValueChanged<int> onSelected;
   final bool isMinimized;
-
-  /// Keeps interaction and selected-state behavior testable without a shader.
-  final bool forceGlassFallback;
 
   @override
   State<KeTabBar> createState() => _KeTabBarState();
@@ -472,13 +467,6 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
           (_interactionPosition.dx / currentWidth * 2 - 1).clamp(-1.0, 1.0),
           (localInteractionY / currentHeight * 2 - 1).clamp(-1.0, 1.0),
         );
-        final lightOffset = Offset(
-          _interactionPosition.dx - lensCenterX,
-          _interactionPosition.dy - touchHeight / 2,
-        );
-        final highlightAngle = lightOffset.distanceSquared < 1
-            ? -0.85
-            : math.atan2(lightOffset.dy, lightOffset.dx);
 
         Widget buildTabRow({required bool selectedReplica}) {
           return _KeTabContentRow(
@@ -530,10 +518,9 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
                     child: SizedBox(
                       width: currentWidth,
                       height: currentHeight,
-                      child: KeGlassSurface(
-                        role: KeGlassRole.tabBar,
+                      child: KeSurface(
+                        role: KeSurfaceRole.tabBar,
                         borderRadius: BorderRadius.circular(currentRadius),
-                        forceFallback: widget.forceGlassFallback,
                         child: Stack(
                           clipBehavior: Clip.none,
                           children: [
@@ -573,9 +560,7 @@ class _KeTabBarState extends State<KeTabBar> with TickerProviderStateMixin {
                                   lensLeft: lensLeft,
                                   lensTop: lensTop,
                                   pressProgress: _pressProgress,
-                                  highlightAngle: highlightAngle,
                                   isDark: isDark,
-                                  forceFallback: widget.forceGlassFallback,
                                   selectedContent: buildTabRow(
                                     selectedReplica: true,
                                   ),
@@ -645,9 +630,7 @@ class _KeTabSelectionLens extends StatelessWidget {
     required this.lensLeft,
     required this.lensTop,
     required this.pressProgress,
-    required this.highlightAngle,
     required this.isDark,
-    required this.forceFallback,
     required this.selectedContent,
   });
 
@@ -658,42 +641,23 @@ class _KeTabSelectionLens extends StatelessWidget {
   final double lensLeft;
   final double lensTop;
   final double pressProgress;
-  final double highlightAngle;
   final bool isDark;
-  final bool forceFallback;
   final Widget selectedContent;
 
   @override
   Widget build(BuildContext context) {
     final radius = height / 2;
-    final lensSpec = KeveraLiquidGlassSpec(
-      blurSigma: ui.lerpDouble(4, 6, pressProgress)!,
-      radius: radius,
-      refractionHeight: ui.lerpDouble(4, 10, pressProgress)!,
-      refractionAmount: ui.lerpDouble(3, 14, pressProgress)!,
-      depthEffect: ui.lerpDouble(0.04, 0.12, pressProgress)!,
-      dispersion: ui.lerpDouble(0.04, 0.75, pressProgress)!,
-      tint: isDark
-          ? Color.lerp(
-              const Color(0x1FFFFFFF),
-              const Color(0x08000000),
-              pressProgress,
-            )!
-          : Color.lerp(
-              const Color(0x1A000000),
-              const Color(0x08000000),
-              pressProgress,
-            )!,
-      saturation: ui.lerpDouble(1.06, 1.12, pressProgress)!,
-      highlightAngle: highlightAngle,
-      highlightAlpha: ui.lerpDouble(
-        isDark ? 0.14 : 0.18,
-        isDark ? 0.42 : 0.50,
-        pressProgress,
-      )!,
-      highlightWidth: ui.lerpDouble(0.8, 1.1, pressProgress)!,
-      innerShadowAlpha: ui.lerpDouble(0, 0.18, pressProgress)!,
-    );
+    final tint = isDark
+        ? Color.lerp(
+            const Color(0x1FFFFFFF),
+            const Color(0x2AFFFFFF),
+            pressProgress,
+          )!
+        : Color.lerp(
+            const Color(0x1A000000),
+            const Color(0x24000000),
+            pressProgress,
+          )!;
 
     return IgnorePointer(
       child: DecoratedBox(
@@ -732,23 +696,25 @@ class _KeTabSelectionLens extends StatelessWidget {
             ),
           ],
         ),
-        child: KeveraLiquidGlassFilter(
-          key: const ValueKey('ke-tab-selection-lens-filter'),
-          spec: lensSpec,
-          forceFallback: forceFallback,
-          child: Stack(
-            clipBehavior: Clip.hardEdge,
-            children: [
-              Positioned(
-                left: -lensLeft,
-                top: -lensTop,
-                width: barWidth,
-                height: barHeight,
-                child: IgnorePointer(
-                  child: ExcludeSemantics(child: selectedContent),
+        child: ClipRRect(
+          key: const ValueKey('ke-tab-selection-lens-fill'),
+          borderRadius: BorderRadius.circular(radius),
+          child: ColoredBox(
+            color: tint,
+            child: Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                Positioned(
+                  left: -lensLeft,
+                  top: -lensTop,
+                  width: barWidth,
+                  height: barHeight,
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(child: selectedContent),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

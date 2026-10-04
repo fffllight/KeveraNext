@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../theme/glass/ke_glass_surface.dart';
+import '../../theme/ke_surface.dart';
 import '../../theme/tokens/ke_tokens.dart';
 import '../buttons/ke_icon_button.dart';
 
@@ -80,8 +80,8 @@ class KeAppBar extends StatelessWidget implements PreferredSizeWidget {
 
     return SizedBox(
       height: topInset + tokens.sizes.navHeight,
-      child: KeGlassSurface(
-        role: KeGlassRole.navigation,
+      child: KeSurface(
+        role: KeSurfaceRole.navigation,
         child: Padding(
           padding: EdgeInsets.only(
             top: topInset,

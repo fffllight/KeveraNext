@@ -433,8 +433,8 @@ class _ChatsHeader extends SliverPersistentHeaderDelegate {
     String label,
     VoidCallback onPressed,
   ) {
-    return KeGlassSurface(
-      role: KeGlassRole.shortInteractionControls,
+    return KeSurface(
+      role: KeSurfaceRole.shortInteractionControls,
       borderRadius: BorderRadius.circular(24),
       child: KeIconButton(
         tooltip: label,

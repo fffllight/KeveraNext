@@ -253,7 +253,7 @@ void main() {
               find.widgetWithText(KeListRow, 'AndroidLiquidGlass'),
             )
             .subtitle,
-        contains('液态玻璃着色算法与底部导航交互参考，部分算法适配至 Flutter/Impeller。'),
+        contains('底部导航拖拽与弹簧交互参考。'),
       );
       await tester.ensureVisible(find.text('Extension-GroupGreetings'));
       await tester.pumpAndSettle();

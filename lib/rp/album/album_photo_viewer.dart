@@ -297,8 +297,8 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
     );
   }
 
-  Widget _glass(Widget child) => KeGlassSurface(
-    role: KeGlassRole.shortInteractionControls,
+  Widget _surface(Widget child) => KeSurface(
+    role: KeSurfaceRole.shortInteractionControls,
     borderRadius: BorderRadius.circular(30),
     child: child,
   );
@@ -371,7 +371,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                           minimum: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                           child: Row(
                             children: [
-                              _glass(
+                              _surface(
                                 KeIconButton(
                                   tooltip: context.l10n.back,
                                   onPressed: () =>
@@ -381,8 +381,8 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: KeGlassSurface(
-                                  role: KeGlassRole.navigation,
+                                child: KeSurface(
+                                  role: KeSurfaceRole.navigation,
                                   borderRadius: BorderRadius.circular(30),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -416,7 +416,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              _glass(
+                              _surface(
                                 KeMenuButton<String>(
                                   icon: const Icon(Icons.more_horiz),
                                   tooltip: context.l10n.more,
@@ -549,7 +549,7 @@ class _AlbumPhotoViewerState extends State<AlbumPhotoViewer> {
                                 ),
                               ),
                               const SizedBox(height: 14),
-                              _glass(
+                              _surface(
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 16,

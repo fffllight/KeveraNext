@@ -88,8 +88,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get referenceAndroidLiquidGlass => 'AndroidLiquidGlass';
 
   @override
-  String get referenceAndroidLiquidGlassDescription =>
-      '液态玻璃着色算法与底部导航交互参考，部分算法适配至 Flutter/Impeller。';
+  String get referenceAndroidLiquidGlassDescription => '底部导航拖拽与弹簧交互参考。';
 
   @override
   String get referenceZeroAI => 'ZeroAI';

@@ -1,6 +1,6 @@
 import 'package:flutter/cupertino.dart';
 
-import '../../theme/glass/ke_glass_surface.dart';
+import '../../theme/ke_surface.dart';
 import '../buttons/ke_button.dart';
 
 export 'package:flutter/cupertino.dart'
@@ -46,7 +46,7 @@ class KeSelectionToolbar extends StatelessWidget {
       anchorAbove: anchors.primaryAnchor,
       anchorBelow: anchors.secondaryAnchor ?? anchors.primaryAnchor,
       toolbarBuilder: (context, above, below, child) =>
-          KeGlassSurface(role: KeGlassRole.contextMenu, child: child),
+          KeSurface(role: KeSurfaceRole.contextMenu, child: child),
       children: [
         for (final item in items)
           KeButton(

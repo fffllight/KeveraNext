@@ -257,7 +257,7 @@ abstract class AppLocalizations {
   /// No description provided for @referenceAndroidLiquidGlassDescription.
   ///
   /// In en, this message translates to:
-  /// **'Reference for liquid glass shading and bottom navigation interactions; some algorithms adapted to Flutter/Impeller.'**
+  /// **'Reference for the bottom navigation drag and spring interactions.'**
   String get referenceAndroidLiquidGlassDescription;
 
   /// No description provided for @referenceZeroAI.

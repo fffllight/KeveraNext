@@ -73,9 +73,6 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  shaders:
-    - assets/shaders/kevera_liquid_glass.frag
-
 
   # To add assets to your application, add an assets section, like this:
   # assets:

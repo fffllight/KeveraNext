@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/display_activity.dart';
-import 'package:kevera_next/theme/glass/ke_glass_surface.dart';
+import 'package:kevera_next/theme/ke_surface.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
@@ -65,8 +65,8 @@ class ChatComposer extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        KeGlassSurface(
-          role: KeGlassRole.shortInteractionControls,
+        KeSurface(
+          role: KeSurfaceRole.shortInteractionControls,
           borderRadius: BorderRadius.circular(27),
           child: SizedBox(
             width: 54,
@@ -81,8 +81,8 @@ class ChatComposer extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Expanded(
-          child: KeGlassSurface(
-            role: KeGlassRole.composer,
+          child: KeSurface(
+            role: KeSurfaceRole.composer,
             borderRadius: BorderRadius.circular(28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -413,8 +413,8 @@ class _ComposerMenuState extends State<_ComposerMenu> {
                             16)
                         .clamp(0, double.infinity),
               ),
-              child: KeGlassSurface(
-                role: KeGlassRole.popover,
+              child: KeSurface(
+                role: KeSurfaceRole.popover,
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(8),
                   child: Column(

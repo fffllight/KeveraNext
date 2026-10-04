@@ -52,8 +52,8 @@ class KeMenuButton<T> extends StatelessWidget {
         child: icon,
       ),
       menuChildren: [
-        KeGlassSurface(
-          role: KeGlassRole.contextMenu,
+        KeSurface(
+          role: KeSurfaceRole.contextMenu,
           child: SizedBox(
             width: width,
             child: Column(

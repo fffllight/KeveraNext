@@ -54,8 +54,8 @@ class KeSelect<T> extends StatelessWidget {
       menuChildren: items.length > 6
           ? const []
           : [
-              KeGlassSurface(
-                role: KeGlassRole.contextMenu,
+              KeSurface(
+                role: KeSurfaceRole.contextMenu,
                 child: SizedBox(
                   width: math.min(320, MediaQuery.sizeOf(context).width - 32),
                   child: Column(

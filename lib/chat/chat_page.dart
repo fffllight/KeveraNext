@@ -1992,8 +1992,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    KeGlassSurface(
-                      role: KeGlassRole.navigation,
+                    KeSurface(
+                      role: KeSurfaceRole.navigation,
                       borderRadius: BorderRadius.circular(24),
                       child: SizedBox(
                         width: 48,
@@ -2008,8 +2008,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: KeGlassSurface(
-                        role: KeGlassRole.navigation,
+                      child: KeSurface(
+                        role: KeSurfaceRole.navigation,
                         borderRadius: BorderRadius.circular(25),
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(minHeight: 48),
@@ -2024,8 +2024,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    KeGlassSurface(
-                      role: KeGlassRole.navigation,
+                    KeSurface(
+                      role: KeSurfaceRole.navigation,
                       borderRadius: BorderRadius.circular(24),
                       child: SizedBox(
                         width: 48,
