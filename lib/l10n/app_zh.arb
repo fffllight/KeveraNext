@@ -27,7 +27,7 @@
   "referenceKevera": "旧 Kevera",
   "referenceKeveraDescription": "功能需求、交互及平台行为参考。",
   "referenceAndroidLiquidGlass": "AndroidLiquidGlass",
-  "referenceAndroidLiquidGlassDescription": "底部导航拖拽与弹簧交互参考。",
+  "referenceAndroidLiquidGlassDescription": "底部导航拖拽、弹簧与选中镜头的交互参考（不含其玻璃渲染）。",
   "referenceZeroAI": "ZeroAI",
   "referenceZeroAIDescription": "Android 与 Rust 集成参考。",
   "referenceZeroClaw": "ZeroClaw",

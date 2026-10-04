@@ -130,7 +130,7 @@ integrated. The numbers in the long list below index capabilities; only explicit
 | --- | --- | --- |
 | 14 | SillyTavern CCv3 character card interoperability | Complete |
 | 15 | Prompt Engine V2 | Complete |
-| 16 | Liquid Glass UI migration | Foundation merged; remaining surfaces queued |
+| 16 | Design-system UI migration (Liquid Glass material later replaced by opaque `KeSurface`, 2026-10-04) | Foundation merged; remaining surfaces queued |
 | 17 | Generation interactions (swipe, continue, impersonate) | Complete; merged into `main` |
 | 18 | Character-based album | Complete |
 | 19 | Moments text domain | Complete |
@@ -276,7 +276,7 @@ unassigned.
 69. Chat surface refinement: `MessageBubble` with a collapsible reasoning drawer (`reasoning_drawer.dart`),
     `ToolRunCard` for durable tool run presentation, and a capsule-style `ChatComposer`.
 70. Floating tab shell (`lib/shell/`): `KeveraShellPage` hosting a 4-tab `IndexedStack` (Chats, RP Library,
-    Search, Settings) with `extendBody` edge-to-edge chrome and `KeTabBar` liquid glass floating navigation
+    Search, Settings) with `extendBody` edge-to-edge chrome and `KeTabBar` floating navigation (opaque `KeSurface`, solid-tint selection lens)
     (`test/ke_tab_bar_test.dart`).
 71. `SettingsPage` rebuilt as a stateless shell tab body (Model Provider, MCP Tools, Archived Chats,
     Backup/Restore, About), and `ConversationRow` restyled on `KeListRow` tokens.
@@ -314,14 +314,14 @@ unassigned.
     - Deduplicated character album read projections (`album_buckets` and `album_photos`) ordering by earliest message appearance timestamp.
     - Backfill scanner `scan_unmaterialized_tool_images` idempotently materializing legacy base64 images into generated assets.
     - Android MediaStore platform bridge (`saveImageToGallery`) for direct gallery export.
-    - Flutter Discover Gallery (相册) entry with character shelf cards, dedicated Favorites (我的收藏) bucket card, detail thumbnail grid with favorite badges, and a white fullscreen photo viewer with floating Liquid Glass controls, persisted title/time capsule, synchronized thumbnail filmstrip, pinch-zoom, and an information sheet showing the complete generation prompt.
+    - Flutter Discover Gallery (相册) entry with character shelf cards, dedicated Favorites (我的收藏) bucket card, detail thumbnail grid with favorite badges, and a white fullscreen photo viewer with floating `KeSurface` controls, persisted title/time capsule, synchronized thumbnail filmstrip, pinch-zoom, and an information sheet showing the complete generation prompt.
     - Favorites subsystem: `album_favorite_assets` table tracking favorited assets with timestamps; `album_favorite_bucket` and `album_favorite_photos` queries; one-tap favorite toggling in the fullscreen viewer floating toolbar and long-press action menu.
 79. Phase 19 Moments (朋友圈) Text Domain:
     - Dedicated SQLite tables: `moments`, `moment_reactions`, `moment_jobs`, `moment_job_steps`, `moment_settings` in `rust/src/moments/storage.rs`.
     - Second generation lane: Bypasses `GenerationSession` and single-generation lock, calling `Provider` directly via one-shot completion (`complete_once`).
     - Fixed step member invariant: Model output never triggers another model call; all job step members are fixed at enqueue time. The only chat-domain action is `outreach`, inserting 1 assistant message into SQLite and FTS5 without downstream scheduling.
     - Minimal self-contained prompt assembly: Characters post about their own life using only character definition (<=1200 chars) and recent 5 posts (<=1500 chars).
-    - Durable background runner (`MomentRunner` in `rust/src/moments/queue.rs`) supporting 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`), post-step precedence, step-level concurrency gating (1..6), failed-step retries, and automatic pruning >50 finished jobs.
+    - Durable background runner (`MomentRunner` in `rust/src/moments/queue.rs`) supporting 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`), post-step precedence, step-level concurrency gating (1..6), failed-step retries, and automatic pruning >50 finished jobs. The runner wakes only on `notify_one` (enqueue, retry, step completion, backup restore) with no idle timer, and the jobs/feed pages refresh from the Moments revision stream rather than polling.
     - FRB API surface exposing 15 Moments methods on `KeveraCore`.
     - Flutter UI: `MomentFeedPage` with likes, threaded comments, inline reply composer, and pull-to-post; `MomentJobsPage` with step-level inspection; `MomentSettingsPage` for banter level, concurrency, and custom provider presets; `MomentComposeDialog` for user/character posts; Discover tab integration.
 80. Phase 20 Moments Image Pipeline:
@@ -449,7 +449,7 @@ The milestone is accepted when:
 - generated and uploaded Moment images use canonical managed assets, preserve attachment order, and survive feed reload/backup;
 - user Moments accept text, images, or both with a maximum of 9 images, and feed images can be viewed, zoomed, swiped, and saved to the Android gallery.
 
-Phase 16 (Liquid Glass UI refresh) additionally requires:
+Phase 16 (design-system UI refresh) additionally requires:
 - `KeTokens` is the single styling authority: migrated surfaces consume tokens (directly or via ui_kit) instead of hardcoded per-widget palettes;
 - `KeSurface` roles are the only sanctioned floating materials; floating surfaces are opaque and must not use `BackdropFilter`;
 - `KeTabBar` floats above `extendBody` content, respects safe-area insets, and keeps 44dp minimum tap targets;
@@ -459,7 +459,7 @@ Phase 16 (Liquid Glass UI refresh) additionally requires:
 ### Unified application controls (2026-09-08)
 
 All application-owned editors, selectors, action menus and confirmation dialogs
-use the existing Paper & Wine / Liquid Glass design. `KeTokens` also supplies the
+use the existing Paper & Wine design with opaque `KeSurface` floating surfaces. `KeTokens` also supplies the
 Material text theme (body 15, secondary 13, navigation 17), list minimum height 52
 and minimum control hit area 44. Typography tokens retain the bundled font family
 and CJK fallback even when a control establishes its own default text style.
@@ -468,7 +468,7 @@ and CJK fallback even when a control establishes its own default text style.
 controlled by the caller: up to six options use an anchored checked menu; larger
 sets use a searchable sheet. A selected item with a null value remains distinct
 from dismissing the sheet. `KeMenuButton`, `KeDialog` and `showKeSheet` share the
-existing glass roles; modal bodies keep keyboard avoidance and scroll constraints.
+existing `KeSurface` roles; modal bodies keep keyboard avoidance and scroll constraints.
 Multi-selection continues
 to apply only on confirmation. System font scaling remains enabled. The remaining
 Material cards, list tiles, chips, checkboxes, sliders, expansion tiles and progress
@@ -495,7 +495,7 @@ are system duration categories, not exact timers. Text is passed unchanged and
 may be limited to two lines by the system. Submission success does not guarantee
 display. Bridge failures are logged without notice text, with no in-app fallback.
 Text editing and selectable content use `KeSelectionToolbar` with Cupertino handles,
-Flutter-owned clipboard actions and the shared glass surface. Tooltips use the same
+Flutter-owned clipboard actions and the shared floating surface. Tooltips use the same
 tokens. MaterialApp, Scaffold, Theme, text editing and route/menu mechanics remain
 framework foundations, not alternate application presentations.
 
@@ -505,7 +505,7 @@ Status indicators, favorites, Prompt badges and provider avatars use semantic co
 tokens. The warning token adapts task/log warnings and history truncation banners
 to both light and dark themes.
 
-Markdown prose uses a shared selection region with Cupertino handles and glass
+Markdown prose uses a shared selection region with Cupertino handles and floating
 clipboard actions; links explicitly use the theme's accent instead of the dependency's
 default Material blue. Task markers use token-styled circles and the existing check glyph. Sortable lists keep
 their owned card appearance while dragging, without a default Material elevation
@@ -518,7 +518,7 @@ This changes Flutter presentation only, including secondary settings, RP/Prompt,
 Scene State, Moments, search/logging and residual overlays on the reference pages.
 Rust/FRB, persistence and Android system-owned pickers/permissions are unchanged.
 Target HyperOS visual and scrolling acceptance still requires a connected device;
-widget screenshots exercise the glass fallback and do not prove Impeller behavior.
+widget screenshots do not prove on-device rendering or scrolling performance.
 
 Phase 17 (generation interactions) additionally requires:
 - regenerating a complete assistant reply archives the old text as an inactive swipe variant (durable, restorable) instead of deleting it;
@@ -630,9 +630,9 @@ Historical Phase 15 validation:
 
 Phase 16 foundation delivery record (historical migration inventory):
 - Rust Core is untouched by Phase 16; the Phase 15 Rust gates above record that baseline only.
-- Completed and committed: design tokens, Impeller liquid glass filter & surface, ui_kit primitives,
+- Completed and committed: design tokens, Impeller liquid glass filter & surface (removed 2026-10-04 in favour of opaque `KeSurface`), ui_kit primitives,
   chat bubble / reasoning drawer / tool run card / composer refinement, conversation row refinement,
-  settings tab body, and the 4-tab floating glass shell (`KeveraShellPage` + `KeTabBar`).
+  settings tab body, and the 4-tab floating shell (`KeveraShellPage` + `KeTabBar`).
 - Flutter gate status on the foundation commits: `flutter analyze lib test` — no issues; `flutter test` — 74 tests
   passed (67 Phase 15 baseline + ui_kit primitives + KeTabBar selection), re-run per migration task
   (see `docs/plans/2026-09-03-phase16-liquid-glass-ui.md`).
@@ -640,7 +640,7 @@ Phase 16 foundation delivery record (historical migration inventory):
   `lib/search/local_search_page.dart`, `lib/conversations/archived_conversations_page.dart` and
   conversation dialogs, `lib/settings/` provider/MCP dialogs, `lib/conversations/backup_restore_dialogs.dart`,
   and `lib/chat/conversation_export_dialog.dart`.
-- Real-device Liquid Glass / ARR validation on HyperOS 4 remains pending (see below).
+- Real-device floating-surface / ARR validation on HyperOS 4 remains pending (see below).
 
 HyperOS 4 real-device validation remains pending until a physical HyperOS 4 device is connected via ADB.
 

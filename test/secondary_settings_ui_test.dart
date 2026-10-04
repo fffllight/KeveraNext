@@ -253,7 +253,7 @@ void main() {
               find.widgetWithText(KeListRow, 'AndroidLiquidGlass'),
             )
             .subtitle,
-        contains('底部导航拖拽与弹簧交互参考。'),
+        contains('底部导航拖拽、弹簧与选中镜头的交互参考（不含其玻璃渲染）。'),
       );
       await tester.ensureVisible(find.text('Extension-GroupGreetings'));
       await tester.pumpAndSettle();

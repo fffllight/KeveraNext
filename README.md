@@ -24,7 +24,7 @@ Kevera 将聊天、角色库、提示词编排、工具调用、角色相册和�
 | 角色相册 | 汇集聊天上传图片与 MCP 生成图片，按角色查看、收藏、隐藏、全屏缩放、跳转来源消息、保存到系统相册。 |
 | 朋友圈（Moments） | 用户图文动态、角色发帖、点赞与评论、回复、角色互动和主动私聊；持久化任务队列、取消与重试；可绑定 MCP 图片工具为角色动态配图。 |
 | 数据管理 | 会话导出为 Markdown / JSON；本地备份与恢复数据库及托管图片资产，备份不携带配置凭据。 |
-| 界面与显示 | Liquid Glass 基础组件与浮动底栏、浅色 / 深色 / 跟随系统、分别控制消息和推理的 Markdown 渲染、代码块折叠与换行。 |
+| 界面与显示 | 不透明浮动表面（`KeSurface`）与浮动底栏、浅色 / 深色 / 跟随系统、分别控制消息和推理的 Markdown 渲染、代码块折叠与换行；启动窗口与系统原生对话框跟随应用配色和深浅色设置。 |
 | Android 集成 | 生成任务前台服务与通知取消操作、原生文件选择和保存、MediaStore 相册导出、基于 Surface 的自适应刷新率提示。 |
 | 诊断 | 应用、请求与可选上下文日志，可在应用内查看、清理和导出；上下文日志默认关闭。 |
 
@@ -49,7 +49,7 @@ Provider 与 MCP 地址默认要求 HTTPS，使用明文 HTTP 需要在配置中
 
 ### 尚未完成与范围限制
 
-- Liquid Glass 的剩余界面迁移与 HyperOS 4 真机效果验证仍待完成。
+- 剩余界面向设计系统的迁移与 HyperOS 4 真机效果验证仍待完成。
 - 超级岛、HyperOS 焦点 / promoted 通知、CVW 与自由窗口尚未实现；现有生成通知使用标准 Android 前台服务。
 - 尚无原生 Anthropic Provider、World Book、长期记忆、Embedding、向量检索或 RAG。角色卡中保留的扩展字段不等于具备 SillyTavern 的完整运行时能力。
 - 当前只面向 Android，不提供 iOS、桌面或 Web 应用，也不提供云同步和旧 Kevera 数据迁移。
@@ -141,7 +141,7 @@ The project is under active development. The features below are integrated into 
 | Character albums | Uploaded chat images and MCP-generated images grouped by character, with favorites, hiding, full-screen zoom, source-message navigation, and system gallery export. |
 | Moments | User text/image posts, character posts, likes, comments, replies, character banter, and outreach into private chat; durable jobs with cancellation and retry; optional MCP-generated post images. |
 | Data | Markdown / JSON conversation export and local backup/restore of the database and managed image assets, excluding configured credentials. |
-| UI and display | Liquid Glass foundations and floating navigation; light, dark, and system themes; separate Markdown controls for messages and reasoning; code folding and wrapping. |
+| UI and display | Opaque floating surfaces (`KeSurface`) and floating navigation; light, dark, and system themes; separate Markdown controls for messages and reasoning; code folding and wrapping; the launch window and native system dialogs follow the app palette and color mode. |
 | Android | Generation foreground service and notification cancellation, native document selection/saving, MediaStore gallery export, and Surface-based adaptive refresh-rate hints. |
 | Diagnostics | In-app viewing, clearing, and export of application, request, and optional context logs; context logging is off by default. |
 
@@ -166,7 +166,7 @@ Provider and MCP endpoints require HTTPS unless insecure HTTP is explicitly enab
 
 ### Incomplete and out of scope
 
-- Remaining Liquid Glass surface migration and HyperOS 4 real-device validation.
+- Remaining design-system surface migration and HyperOS 4 real-device validation.
 - Super Island, HyperOS focus/promoted notifications, CVW, and freeform window integration. Current generation notifications use a standard Android foreground service.
 - Native Anthropic support, World Book, long-term memory, embeddings, vector search, and RAG. Preserving character-card extensions does not provide the full SillyTavern runtime.
 - iOS, desktop, Web, cloud sync, and legacy Kevera database migration.

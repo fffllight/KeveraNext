@@ -625,7 +625,7 @@ model request headers are separately stored there and bound to provider kind and
 API root. Neither keys nor header values are stored in SQLite. Local backups include
 endpoint-bound API keys; request headers remain excluded. Startup,
 model activation, and Moments settings restoration resolve those bound records.
-HTTP clients do not follow redirects with custom credentials. Restoring a backup
+`CoreInner` owns one `reqwest::Client` (`provider::build_http_client`); every provider it builds — chat, model tasks, summaries, Moments steps, model discovery and tests — clones it and shares the connection pool, so follow-up tasks reuse the chat's TLS connections. HTTP clients do not follow redirects with custom credentials. Restoring a backup
 clears the active selection and preserves endpoint binding checks.
 
 Request bodies must be JSON objects. Adapters merge protocol defaults, provider
@@ -1112,7 +1112,7 @@ lib/
 ├── search/               Local full-text search page & result item jump handlers
 ├── settings/             Provider profiles, MCP server manager, secure credentials
 ├── shell/                Root 4-tab shell (KeveraShellPage) & floating KeTabBar
-├── theme/                Design tokens, liquid glass filter/surface, kevera_theme
+├── theme/                Design tokens, KeSurface floating material, kevera_theme
 └── ui_kit/               Token-driven UI primitives (buttons, cards, controls, menus, app bar)
 ```
 
@@ -1135,7 +1135,7 @@ Key invariants:
   - Global RP management belongs to `RpLibraryPage`, one of the four shell tabs.
 - **Root Shell Structure (Phase 16)**:
   - `KeveraShellPage` is the app root: a 4-tab `IndexedStack` (Chats, RP Library, Search, Settings) behind `extendBody` edge-to-edge chrome.
-  - `KeTabBar` provides floating Liquid Glass navigation above the extended body, keeping safe-area insets and 44dp tap targets.
+  - `KeTabBar` provides floating opaque navigation (`KeSurface` tab-bar role, solid-tint selection lens with AndroidLiquidGlass-style drag/spring interaction) above the extended body, keeping safe-area insets and 44dp tap targets.
   - Tab state is ephemeral widget state; durable truth stays in `KeveraCore`.
 
 ## Design System: Tokens, Surfaces, and UI Kit
@@ -1257,7 +1257,7 @@ User Trigger (Feed/Dialog/Reaction)
   SQLite Persistence (moments, moment_reactions, moment_jobs, moment_job_steps)
         ↓
   MomentRunner (Background Tokio Loop)
-    ├── Polls oldest runnable step (post steps take precedence over comment steps)
+    ├── Wakes on notify (enqueue / retry / step completion / restore); takes oldest runnable step (post steps before comment steps)
     ├── Limits concurrent tasks via ConcurrencyGate (default 2, configurable 1..6)
     ├── Resolves Character identity (<=1200 chars card) & recent 5 posts (<=1500 chars)
     ├── Invokes Provider directly via one-shot complete_once (bypasses GenerationSession)
@@ -1272,6 +1272,7 @@ Key invariants:
 - **Model output never triggers another model call**: All job step members are fixed at enqueue time. No recursive or cascaded generation loops exist. The only chat-domain action is `outreach`, which directly creates/updates a 1:1 conversation, inserts 1 assistant message into SQLite and FTS5, and schedules nothing downstream.
 - **Second Generation Lane**: Moments bypasses `GenerationSession` and can run alongside chat. Activity reservations keep provider configuration stable while a step or provider snapshot is being prepared.
 - **Bound Moments credentials**: A saved model uses one in-memory record containing its API key and custom headers, bound to the model ID, provider kind, and base URL. Flutter refreshes that record atomically after secure-store reads; Rust rejects stale targets when refreshing or resolving the provider. Restores clear the record. Unbound presets retain their separate credential path.
+- **Notify-driven runner**: `MomentRunner::notify` uses `notify_one`, which keeps a permit when the loop is between waits, so a job enqueued while the queue is being scanned is never missed. An idle runner has no timer wakeups and does not query SQLite. Every job transition bumps the Moments revision, so Flutter pages refresh through `watch_moments` instead of polling.
 - **Minimal, self-contained prompts**: Characters post about their own life. Prompt assembly uses strictly character definition (<=1200 chars) and recent 5 posts (<=1500 chars). No chat history, no long-term memory, no MCP tools, no vector DB.
 - **Durable Queue & Step Lifecycle**: All 6 job kinds (`post`, `reactions`, `replies`, `banter`, `regenerate`, `outreach`) persist durable steps (`pending`, `running`, `answered`, `failed`, `cancelled`) in SQLite. Failed steps can be individually retried. Finished jobs beyond 50 are automatically pruned.
 - **Foreground Synchronization**: When background moment jobs are actively running, Flutter `MomentJobMonitor` coordinates with `GenerationPlatformBridge` to present foreground notifications with progress indication, and clears when idle.
@@ -1314,8 +1315,8 @@ character-based album, Phase 19 the Moments text domain, Phase 21 multi-provider
 profiles and multi-server MCP, Phase 22 provider capability controls, Phase 23
 the display-settings foundation and color mode, and Phase 24 rendering controls.
 The Phase 20 Moments image pipeline is also integrated.
-Phase 17 generation interactions are merged. Phase 16's Liquid Glass
-foundation is merged, while its remaining surface migration and HyperOS 4
+Phase 17 generation interactions are merged. Phase 16's design-system
+foundation is merged (its Liquid Glass material has been replaced by opaque `KeSurface`), while its remaining surface migration and HyperOS 4
 real-device validation are still pending. Anthropic is a reserved Provider
 extension point. Super Island, HyperOS focus/promoted notifications, CVW, and
 freeform windowing remain future work.

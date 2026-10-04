@@ -92,7 +92,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get referenceAndroidLiquidGlassDescription =>
-      'Reference for the bottom navigation drag and spring interactions.';
+      'Reference for the bottom navigation drag, spring, and selection-lens interactions (not its glass rendering).';
 
   @override
   String get referenceZeroAI => 'ZeroAI';

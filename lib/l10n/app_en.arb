@@ -27,7 +27,7 @@
   "referenceKevera": "Legacy Kevera",
   "referenceKeveraDescription": "Reference for feature requirements, interactions, and platform behavior.",
   "referenceAndroidLiquidGlass": "AndroidLiquidGlass",
-  "referenceAndroidLiquidGlassDescription": "Reference for the bottom navigation drag and spring interactions.",
+  "referenceAndroidLiquidGlassDescription": "Reference for the bottom navigation drag, spring, and selection-lens interactions (not its glass rendering).",
   "referenceZeroAI": "ZeroAI",
   "referenceZeroAIDescription": "Reference for Android and Rust integration.",
   "referenceZeroClaw": "ZeroClaw",

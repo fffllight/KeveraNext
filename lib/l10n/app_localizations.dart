@@ -257,7 +257,7 @@ abstract class AppLocalizations {
   /// No description provided for @referenceAndroidLiquidGlassDescription.
   ///
   /// In en, this message translates to:
-  /// **'Reference for the bottom navigation drag and spring interactions.'**
+  /// **'Reference for the bottom navigation drag, spring, and selection-lens interactions (not its glass rendering).'**
   String get referenceAndroidLiquidGlassDescription;
 
   /// No description provided for @referenceZeroAI.
