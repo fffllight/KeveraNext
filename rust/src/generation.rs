@@ -10,7 +10,7 @@ use tracing::Instrument;
 use crate::{
     api::generation::GenerationEvent,
     context_projection::ContextProjection,
-    domain::{ConversationSummary, GenerationStatus, MessagePart},
+    domain::{Conversation, ConversationSummary, GenerationStatus, MessagePart},
     error::CoreError,
     logging::{BUSINESS_KEY_LOGGING, LogStore, LoggingSettings},
     mcp::{McpManager, McpServerStatus},
@@ -1460,6 +1460,17 @@ impl CoreInner {
             persona_id,
             prompt_preset_id,
         )
+    }
+
+    pub fn branch_conversation(
+        self: &Arc<Self>,
+        conversation_id: &str,
+        message_id: &str,
+        title: &str,
+    ) -> Result<Conversation, CoreError> {
+        let _reservation = self.reserve_conversation(conversation_id)?;
+        self.storage
+            .branch_conversation(conversation_id, message_id, title)
     }
 
     pub fn rename_conversation(&self, conversation_id: &str, title: &str) -> Result<(), CoreError> {

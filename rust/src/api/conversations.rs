@@ -380,6 +380,18 @@ impl KeveraCore {
             .map(Into::into)
     }
 
+    /// Starts a new conversation from the visible transcript up to `message_id`.
+    pub fn branch_conversation(
+        &self,
+        conversation_id: String,
+        message_id: String,
+        title: String,
+    ) -> Result<ConversationView, CoreError> {
+        self.inner
+            .branch_conversation(&conversation_id, &message_id, &title)
+            .map(Into::into)
+    }
+
     pub fn update_conversation_profile(
         &self,
         conversation_id: String,

@@ -88,6 +88,13 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<RequestHeader> headers,
   });
 
+  /// Starts a new conversation from the visible transcript up to `message_id`.
+  Future<ConversationView> branchConversation({
+    required String conversationId,
+    required String messageId,
+    required String title,
+  });
+
   Future<bool> cancelGeneration({required String generationId});
 
   Future<void> cancelModelTask({required String requestId});

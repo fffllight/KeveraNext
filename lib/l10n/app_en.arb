@@ -480,6 +480,12 @@
   "statusCancelled": "Cancelled",
   "deleteResponse": "Delete response",
   "deleteFromHere": "Delete from here",
+  "branchFromHere": "New chat from here",
+  "branchConversationTitle": "{title} (branch)",
+  "@branchConversationTitle": {
+    "placeholders": {"title": {"type": "String"}}
+  },
+  "branchConversationFailed": "Could not create a chat from this message.",
   "assistant": "Assistant",
   "messageActions": "Message actions",
   "attachment": "Attachment",

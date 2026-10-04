@@ -1191,6 +1191,48 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _branchFromMessage(MessageView message) async {
+    final l10n = context.l10n;
+    final conversation = _conversation;
+    if (_generating || conversation == null) {
+      return;
+    }
+    final ConversationView branch;
+    try {
+      // Flush pending helper variable writes so the branch copies them.
+      if (await _tavernKey.currentState?.checkpoint() == false || !mounted) {
+        return;
+      }
+      branch = await widget.core.branchConversation(
+        conversationId: conversation.id,
+        messageId: message.id,
+        title: l10n.branchConversationTitle(conversation.title),
+      );
+    } on Object catch (error) {
+      _showError(
+        error is CoreError
+            ? coreErrorMessage(l10n, error)
+            : l10n.branchConversationFailed,
+      );
+      return;
+    }
+    if (!mounted || await _tavernKey.currentState?.closeRuntime() == false) {
+      return;
+    }
+    if (!mounted) return;
+    unawaited(
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatPage(
+            core: widget.core,
+            credentialStore: widget.credentialStore,
+            initialConversationId: branch.id,
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _cancelGeneration() async {
     final l10n = context.l10n;
     final generationId = _generationId;
@@ -1888,6 +1930,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 Navigator.of(context).pop();
                 unawaited(_deleteMessageAndSubsequent(message));
               },
+              onBranch: () {
+                Navigator.of(context).pop();
+                unawaited(_branchFromMessage(message));
+              },
               variantInfo: _swipeInfo[id],
               onSelectVariant: (variant) {
                 Navigator.of(context).pop();
@@ -1961,6 +2007,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   onRegenerate: _regenerateAssistant,
                   onRetry: _retryGeneration,
                   onDelete: _deleteMessageAndSubsequent,
+                  onBranch: _branchFromMessage,
                   onContinue: _continueGeneration,
                   variantInfoByMessage: _swipeInfo,
                   onSelectVariant: _selectVariant,

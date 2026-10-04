@@ -2804,6 +2804,24 @@ abstract class AppLocalizations {
   /// **'Delete from here'**
   String get deleteFromHere;
 
+  /// No description provided for @branchFromHere.
+  ///
+  /// In en, this message translates to:
+  /// **'New chat from here'**
+  String get branchFromHere;
+
+  /// No description provided for @branchConversationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} (branch)'**
+  String branchConversationTitle(String title);
+
+  /// No description provided for @branchConversationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not create a chat from this message.'**
+  String get branchConversationFailed;
+
   /// No description provided for @assistant.
   ///
   /// In en, this message translates to:

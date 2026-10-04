@@ -25,6 +25,7 @@ class ChatTimeline extends StatelessWidget {
     required this.onRetry,
     required this.onDelete,
     this.onQuote,
+    this.onBranch,
     this.core,
     this.characterName,
     this.characterAssetId,
@@ -55,6 +56,7 @@ class ChatTimeline extends StatelessWidget {
   final ValueChanged<MessageView> onRetry;
   final ValueChanged<MessageView> onDelete;
   final ValueChanged<String>? onQuote;
+  final ValueChanged<MessageView>? onBranch;
   final KeveraCore? core;
   final String? characterName;
   final String? characterAssetId;
@@ -136,6 +138,7 @@ class ChatTimeline extends StatelessWidget {
             ? () => onRetry(message)
             : null,
         onDelete: () => onDelete(message),
+        onBranch: onBranch == null ? null : () => onBranch!(message),
         onQuote: onQuote,
         onContinue:
             message.role == MessageRoleView.assistant && onContinue != null

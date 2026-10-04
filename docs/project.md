@@ -244,6 +244,10 @@ unassigned.
     buttons below the bubble, with no reserved space while collapsed. Long-press on the bubble
     surface and the overflow button retain the full menu, including `Delete from here` and
     `Delete response` (tail assistant turn). Failed/interrupted/cancelled messages retain direct retry.
+    `New chat from here` (`branchConversation`) copies the visible transcript up to that message,
+    the conversation profile, chat/message helper variables, the chat worldbook binding, provider
+    continuations and anchored Scene State snapshots into a new conversation in one transaction;
+    inactive swipes, generation records, suggestions and the context summary stay with the source.
     Chat attachments and Moments single images expand to available width (up to 480dp height),
     preserving the full source and tap-to-view; Moments uses two columns for 2–4 images.
 59. Prompt Engine V2: Heuristic Token Estimator (CJK 1:1, non-CJK 4:1 ceil division, 1024 flat image tokens)

@@ -1532,6 +1532,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deleteFromHere => 'Delete from here';
 
   @override
+  String get branchFromHere => 'New chat from here';
+
+  @override
+  String branchConversationTitle(String title) {
+    return '$title (branch)';
+  }
+
+  @override
+  String get branchConversationFailed =>
+      'Could not create a chat from this message.';
+
+  @override
   String get assistant => 'Assistant';
 
   @override

@@ -1422,6 +1422,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deleteFromHere => '从此处删除';
 
   @override
+  String get branchFromHere => '从此处创建新会话';
+
+  @override
+  String branchConversationTitle(String title) {
+    return '$title（分支）';
+  }
+
+  @override
+  String get branchConversationFailed => '无法从这条消息创建新会话。';
+
+  @override
   String get assistant => '助手';
 
   @override

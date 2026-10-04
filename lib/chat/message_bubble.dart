@@ -37,6 +37,7 @@ class MessageBubble extends StatelessWidget {
     this.onRegenerate,
     this.onRetry,
     this.onDelete,
+    this.onBranch,
     this.onQuote,
     this.onContinue,
     this.variantInfo,
@@ -65,6 +66,7 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onRegenerate;
   final VoidCallback? onRetry;
   final VoidCallback? onDelete;
+  final VoidCallback? onBranch;
   final ValueChanged<String>? onQuote;
   final VoidCallback? onContinue;
   final SwipeVariantInfo? variantInfo;
@@ -98,13 +100,17 @@ class MessageBubble extends StatelessWidget {
     if (!actionsEnabled) return false;
     final isUser = message.role == MessageRoleView.user;
     if (isUser) {
-      return onEdit != null || onDelete != null || _extractText().isNotEmpty;
+      return onEdit != null ||
+          onDelete != null ||
+          onBranch != null ||
+          _extractText().isNotEmpty;
     } else {
       if (message.status == MessageStatusView.complete) {
         return onRegenerate != null ||
             onContinue != null ||
             onEdit != null ||
             onDelete != null ||
+            onBranch != null ||
             _extractText().isNotEmpty;
       } else {
         return onRetry != null || onDelete != null || _extractText().isNotEmpty;
@@ -279,6 +285,17 @@ class MessageBubble extends StatelessWidget {
                       onRetry?.call();
                     },
                     titleWidget: Text(context.l10n.retry),
+                    showChevron: false,
+                  ),
+                if (onBranch != null &&
+                    message.status != MessageStatusView.generating)
+                  KeListRow(
+                    leading: const Icon(Icons.call_split),
+                    onTap: () {
+                      Navigator.of(bottomSheetContext).pop();
+                      onBranch?.call();
+                    },
+                    titleWidget: Text(context.l10n.branchFromHere),
                     showChevron: false,
                   ),
                 if (onDelete != null)

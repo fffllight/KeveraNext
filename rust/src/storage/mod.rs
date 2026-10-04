@@ -1,6 +1,7 @@
 pub mod album;
 pub mod asset;
 pub mod backup;
+mod branch;
 pub(crate) mod context_summary;
 pub mod conversation;
 mod generated_image;
