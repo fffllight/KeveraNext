@@ -13,8 +13,7 @@ use crate::{
 use super::{
     CanonicalGenerationRequest, CanonicalMessagePart, CanonicalMessageRole, OpenAiCompatibleConfig,
     Provider, ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream, TokenUsage,
-    http::{build_http_client, decode_http_error},
-    sse::SseDecoder,
+    http::decode_http_error, sse::SseDecoder,
 };
 
 pub(crate) struct OpenAiResponsesProvider {
@@ -52,7 +51,7 @@ impl OpenAiResponsesProvider {
         self
     }
 
-    pub(crate) fn new(config: OpenAiCompatibleConfig) -> Result<Self, CoreError> {
+    pub(crate) fn new(config: OpenAiCompatibleConfig, client: Client) -> Result<Self, CoreError> {
         let base_url = config.base_url.trim().trim_end_matches('/');
         let api_key = config.api_key.trim();
         let model = config.model.trim();
@@ -93,7 +92,6 @@ impl OpenAiResponsesProvider {
         }
 
         let endpoint = resolve_responses_endpoint(base_url)?;
-        let client = build_http_client()?;
         Ok(Self {
             options: Default::default(),
             client,

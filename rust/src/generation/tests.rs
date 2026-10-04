@@ -1818,6 +1818,7 @@ fn configure_gemini_test(core: &CoreInner, base_url: String) {
             allow_insecure_http: true,
         },
         base_url,
+        core.http.clone(),
     )
     .unwrap();
     *core.provider.lock().unwrap() = ActiveProvider {
@@ -6917,8 +6918,14 @@ async fn native_protocols_complete_image_tool_roundtrips_and_persist_signed_cont
         )
         .unwrap();
         *core.provider.lock().unwrap() = ActiveProvider {
-            instance: crate::provider::catalog::build(&supplier, &model, "test-key", options)
-                .unwrap(),
+            instance: crate::provider::catalog::build(
+                &supplier,
+                &model,
+                "test-key",
+                options,
+                core.http.clone(),
+            )
+            .unwrap(),
             summary: ProviderSummary {
                 kind: if claude {
                     ProviderKind::Claude

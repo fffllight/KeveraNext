@@ -24,7 +24,7 @@ const WAIT_POLICY: HttpWaitPolicy = HttpWaitPolicy {
 
 const MAX_ERROR_BODY_BYTES: usize = 8 * 1024;
 
-pub(super) fn build_http_client() -> Result<Client, CoreError> {
+pub(crate) fn build_http_client() -> Result<Client, CoreError> {
     build_http_client_with_policy(WAIT_POLICY)
 }
 

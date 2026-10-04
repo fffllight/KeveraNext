@@ -8,7 +8,7 @@ use crate::{
     error::CoreError,
 };
 use futures_util::StreamExt;
-use reqwest::Url;
+use reqwest::{Client, Url};
 use std::{collections::HashSet, sync::Arc};
 
 pub(crate) fn base_url(input: &SupplierInput) -> Result<Url, CoreError> {
@@ -47,6 +47,7 @@ pub(crate) fn build(
     m: &ModelInput,
     key: &str,
     options: RequestOptions,
+    client: Client,
 ) -> Result<Arc<dyn Provider>, CoreError> {
     let base = base_url(p)?.as_str().trim_end_matches('/').to_owned();
     let effort = m
@@ -67,11 +68,11 @@ pub(crate) fn build(
             };
             if m.protocol == "openai_responses" {
                 Ok(Arc::new(
-                    OpenAiResponsesProvider::new(config)?.with_options(options),
+                    OpenAiResponsesProvider::new(config, client)?.with_options(options),
                 ))
             } else {
                 Ok(Arc::new(
-                    OpenAiCompatibleProvider::new(config)?.with_options(options),
+                    OpenAiCompatibleProvider::new(config, client)?.with_options(options),
                 ))
             }
         }
@@ -84,11 +85,12 @@ pub(crate) fn build(
                     allow_insecure_http: p.allow_insecure_http,
                 },
                 &base,
+                client,
             )?
             .with_options(options),
         )),
         "claude_messages" | "gemini_generate_content" => Ok(Arc::new(
-            super::native::NativeProvider::new(p, m, key, options)?,
+            super::native::NativeProvider::new(p, m, key, options, client)?,
         )),
         _ => Err(CoreError::invalid_input("Unknown model protocol.")),
     }
@@ -98,6 +100,7 @@ pub(crate) async fn discover(
     input: SupplierInput,
     key: String,
     headers: Vec<RequestHeader>,
+    client: Client,
 ) -> Result<Vec<DiscoveredModel>, CoreError> {
     let base = base_url(&input)?;
     let root = base.as_str().trim_end_matches('/');
@@ -112,7 +115,6 @@ pub(crate) async fn discover(
             .map(|h| (h.name, h.value))
             .collect::<Vec<_>>(),
     )?;
-    let client = super::http::build_http_client()?;
     let mut next: Option<String> = None;
     let mut pages = HashSet::new();
     let mut seen = HashSet::new();
@@ -264,11 +266,49 @@ mod tests {
             },
             "key".into(),
             vec![],
+            crate::provider::build_http_client().unwrap(),
         )
         .await
         .unwrap();
         server.await.unwrap();
         assert_eq!(result.len(), 2);
         assert_eq!(result[1].display_name, "Second");
+    }
+
+    #[tokio::test]
+    async fn providers_sharing_a_client_reuse_its_connection() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            for _ in 0..2 {
+                let mut bytes = vec![0; 8192];
+                let count = socket.read(&mut bytes).await.unwrap();
+                assert!(count > 0, "the second request must reuse this connection");
+                let body = r#"{"data":[{"id":"only"}],"has_more":false}"#;
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+            }
+            tokio::time::timeout(std::time::Duration::from_millis(200), listener.accept())
+                .await
+                .is_err()
+        });
+        let client = crate::provider::build_http_client().unwrap();
+        for _ in 0..2 {
+            discover(
+                SupplierInput {
+                    display_name: "Local".into(),
+                    kind: "claude".into(),
+                    base_url: format!("http://{address}/v1"),
+                    allow_insecure_http: true,
+                    custom_body: "{}".into(),
+                },
+                "key".into(),
+                vec![],
+                client.clone(),
+            )
+            .await
+            .unwrap();
+        }
+        assert!(server.await.unwrap(), "no second connection may be opened");
     }
 }

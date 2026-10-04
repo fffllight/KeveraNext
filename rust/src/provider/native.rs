@@ -23,6 +23,7 @@ impl NativeProvider {
         m: &ModelInput,
         key: &str,
         options: RequestOptions,
+        client: reqwest::Client,
     ) -> Result<Self, CoreError> {
         if key.trim().is_empty() {
             return Err(CoreError::invalid_input("API key is required."));
@@ -50,7 +51,7 @@ impl NativeProvider {
             endpoint.set_query(Some("alt=sse"));
         }
         Ok(Self {
-            client: http::build_http_client()?,
+            client,
             endpoint,
             key: key.trim().into(),
             model: m.clone(),

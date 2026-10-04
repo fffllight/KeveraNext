@@ -251,6 +251,7 @@ fn runtime(
     key: Option<&str>,
     headers: &[RequestHeader],
     logs: std::sync::Arc<crate::logging::LogStore>,
+    client: reqwest::Client,
 ) -> Result<crate::generation::ActiveProvider, CoreError> {
     use crate::generation::{ActiveProvider, ProviderKind, ProviderSummary};
     let options = options(provider, model, headers)?;
@@ -261,6 +262,7 @@ fn runtime(
             CoreError::invalid_input("Credentials are required to update the active model.")
         })?,
         options,
+        client,
     )?;
     let summary = ProviderSummary {
         kind: match model.protocol.as_str() {
@@ -387,6 +389,7 @@ impl KeveraCore {
                     api_key.as_deref(),
                     &headers,
                     std::sync::Arc::clone(&self.inner.logs),
+                    self.inner.http.clone(),
                 )?);
             }
             validate_model(&input, &m.config)?;
@@ -445,6 +448,7 @@ impl KeveraCore {
                     api_key.as_deref(),
                     &headers,
                     std::sync::Arc::clone(&self.inner.logs),
+                    self.inner.http.clone(),
                 )?);
             }
             id
@@ -620,7 +624,7 @@ impl KeveraCore {
         headers: Vec<RequestHeader>,
     ) -> Result<Vec<DiscoveredModel>, CoreError> {
         validate_supplier(&input)?;
-        crate::provider::catalog::discover(input, api_key, headers).await
+        crate::provider::catalog::discover(input, api_key, headers, self.inner.http.clone()).await
     }
     pub async fn activate_model(
         &self,
@@ -660,7 +664,13 @@ impl KeveraCore {
             id,
         };
         let options = options(&provider, &model, &headers)?;
-        let instance = crate::provider::catalog::build(&provider, &model, &api_key, options)?;
+        let instance = crate::provider::catalog::build(
+            &provider,
+            &model,
+            &api_key,
+            options,
+            self.inner.http.clone(),
+        )?;
         let start = std::time::Instant::now();
         let test_future = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             let mut stream = instance
@@ -988,8 +998,14 @@ mod tests {
                 .save_model(p.id.clone(), None, input, None, vec![])
                 .unwrap();
             let options = options(&p.config, &m.config, &[]).unwrap();
-            let provider =
-                crate::provider::catalog::build(&p.config, &m.config, "key", options).unwrap();
+            let provider = crate::provider::catalog::build(
+                &p.config,
+                &m.config,
+                "key",
+                options,
+                core.inner.http.clone(),
+            )
+            .unwrap();
             let request = crate::provider::CanonicalGenerationRequest {
                 sampling: None,
                 messages: vec![

@@ -166,7 +166,7 @@ pub(crate) fn resolve_provider(
                     reasoning_effort: None,
                     single_system_message: false,
                 };
-                let provider = OpenAiCompatibleProvider::new(config)?;
+                let provider = OpenAiCompatibleProvider::new(config, core.http.clone())?;
                 Ok((
                     logged_provider(
                         Arc::new(provider),
@@ -193,9 +193,13 @@ pub(crate) fn resolve_provider(
                 };
                 let provider = match &preset.base_url {
                     Some(url) if !url.trim().is_empty() => {
-                        GeminiInteractionsProvider::new_with_base_url(config, url)?
+                        GeminiInteractionsProvider::new_with_base_url(
+                            config,
+                            url,
+                            core.http.clone(),
+                        )?
                     }
-                    _ => GeminiInteractionsProvider::new(config)?,
+                    _ => GeminiInteractionsProvider::new(config, core.http.clone())?,
                 };
                 Ok((
                     logged_provider(

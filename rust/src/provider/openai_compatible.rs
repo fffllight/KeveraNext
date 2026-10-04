@@ -13,8 +13,7 @@ use super::effort::{ReasoningEffort, openai_allows_sampling, openai_normalize_ef
 use super::{
     CanonicalGenerationRequest, CanonicalMessagePart, CanonicalMessageRole,
     NewProviderContinuation, Provider, ProviderContinuation, ProviderEvent, ProviderFinishReason,
-    ProviderFuture, ProviderStream, SamplingParameters, TokenUsage,
-    http::{build_http_client, decode_http_error},
+    ProviderFuture, ProviderStream, SamplingParameters, TokenUsage, http::decode_http_error,
     sse::SseDecoder,
 };
 
@@ -49,7 +48,7 @@ impl OpenAiCompatibleProvider {
         self
     }
 
-    pub(crate) fn new(config: OpenAiCompatibleConfig) -> Result<Self, CoreError> {
+    pub(crate) fn new(config: OpenAiCompatibleConfig, client: Client) -> Result<Self, CoreError> {
         let base_url = config.base_url.trim().trim_end_matches('/');
         let api_key = config.api_key.trim();
         let model = config.model.trim();
@@ -91,7 +90,6 @@ impl OpenAiCompatibleProvider {
         let endpoint = Url::parse(&format!("{base_url}/chat/completions")).map_err(|error| {
             CoreError::invalid_input(format!("Could not build provider endpoint: {error}"))
         })?;
-        let client = build_http_client()?;
         Ok(Self {
             options: Default::default(),
             client,

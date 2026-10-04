@@ -98,6 +98,9 @@ pub struct CoreInner {
     pub(crate) scene_state_tool: Arc<crate::scene_state::UpdateSceneStateTool>,
     pub(crate) mcp_manager: McpManager,
     pub(crate) provider: Mutex<ActiveProvider>,
+    /// One connection pool for every provider this Core builds, so model
+    /// tasks, summaries and Moments reuse the chat's TLS connections.
+    pub(crate) http: reqwest::Client,
     generation_state: Mutex<GenerationState>,
     pub(crate) observations: Arc<observation::GenerationObservations>,
     pub(crate) prompt_budget: Mutex<Option<crate::prompt::budget::PromptBudgetSpec>>,
@@ -250,6 +253,7 @@ impl CoreInner {
             .register_fixed(Arc::clone(&scene_state_tool) as Arc<dyn crate::tool::Tool>)
             .map_err(|e| CoreError::internal(e.message))?;
         let executor = GenerationExecutor::new()?;
+        let http = crate::provider::build_http_client()?;
         logs.append_application_best_effort("info", "Rust Core", "Core opened");
         Ok(Self {
             storage: Arc::new(storage),
@@ -258,6 +262,7 @@ impl CoreInner {
             scene_state_tool,
             mcp_manager,
             provider: Mutex::new(ActiveProvider::unconfigured(Arc::clone(&logs))),
+            http,
             observations: Arc::new(observation::GenerationObservations::default()),
             generation_state: Mutex::new(GenerationState {
                 sessions: HashMap::new(),

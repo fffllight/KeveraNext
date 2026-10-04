@@ -13,9 +13,7 @@ use super::effort::{ReasoningEffort, gemini_thinking_level};
 use super::{
     CanonicalGenerationRequest, CanonicalMessage, CanonicalMessagePart, CanonicalMessageRole,
     NewProviderContinuation, Provider, ProviderEvent, ProviderFinishReason, ProviderFuture,
-    ProviderStream, TokenUsage,
-    http::{build_http_client, decode_http_error},
-    sse::SseDecoder,
+    ProviderStream, TokenUsage, http::decode_http_error, sse::SseDecoder,
 };
 
 pub(crate) const OFFICIAL_BASE_URL: &str = "https://generativelanguage.googleapis.com";
@@ -45,13 +43,14 @@ impl GeminiInteractionsProvider {
         self
     }
 
-    pub(crate) fn new(config: GeminiInteractionsConfig) -> Result<Self, CoreError> {
-        Self::new_with_base_url(config, OFFICIAL_BASE_URL)
+    pub(crate) fn new(config: GeminiInteractionsConfig, client: Client) -> Result<Self, CoreError> {
+        Self::new_with_base_url(config, OFFICIAL_BASE_URL, client)
     }
 
     pub(crate) fn new_with_base_url(
         config: GeminiInteractionsConfig,
         base_url: &str,
+        client: Client,
     ) -> Result<Self, CoreError> {
         let api_key = config.api_key.trim();
         let model = config.model.trim();
@@ -88,7 +87,7 @@ impl GeminiInteractionsProvider {
         })?;
         Ok(Self {
             options: Default::default(),
-            client: build_http_client()?,
+            client,
             endpoint,
             api_key: api_key.to_owned(),
             model: model.to_owned(),
@@ -1169,6 +1168,8 @@ fn optional_u64(value: &serde_json::Value, field: &str) -> Result<Option<u64>, C
 mod tests {
     use futures_util::stream;
 
+    use crate::provider::build_http_client;
+
     use super::*;
     use crate::{
         provider::{CanonicalMessage, ProviderContinuation},
@@ -1675,6 +1676,7 @@ mod tests {
                 allow_insecure_http: true,
             },
             &base_url,
+            build_http_client().unwrap(),
         )
         .unwrap();
         let mut stream = provider
@@ -1943,6 +1945,7 @@ mod tests {
         let err = GeminiInteractionsProvider::new_with_base_url(
             config_insecure_blocked,
             "http://192.168.1.100:8080",
+            build_http_client().unwrap(),
         )
         .unwrap_err();
         assert!(err.debug_context.contains("uses unencrypted HTTP"));
@@ -1956,6 +1959,7 @@ mod tests {
         let p = GeminiInteractionsProvider::new_with_base_url(
             config_insecure_allowed,
             "http://192.168.1.100:8080",
+            build_http_client().unwrap(),
         )
         .unwrap();
         assert_eq!(

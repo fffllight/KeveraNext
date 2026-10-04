@@ -191,8 +191,13 @@ impl CoreInner {
             (model, provider)
         };
         let options = crate::api::providers::options(&provider.config, &model.config, headers)?;
-        let instance =
-            crate::provider::catalog::build(&provider.config, &model.config, key, options)?;
+        let instance = crate::provider::catalog::build(
+            &provider.config,
+            &model.config,
+            key,
+            options,
+            self.http.clone(),
+        )?;
         let summary = ProviderSummary {
             kind: match provider.config.kind.as_str() {
                 "gemini" => {
@@ -267,7 +272,7 @@ impl CoreInner {
             reasoning_effort: None,
             single_system_message: false,
         };
-        let instance = OpenAiCompatibleProvider::new(config.clone())?;
+        let instance = OpenAiCompatibleProvider::new(config.clone(), self.http.clone())?;
         let summary = ProviderSummary {
             kind: ProviderKind::OpenAiCompatible,
             base_url: Some(config.base_url.trim().trim_end_matches('/').to_owned()),
@@ -304,7 +309,7 @@ impl CoreInner {
             reasoning_effort: None,
             allow_insecure_http: false,
         };
-        let instance = GeminiInteractionsProvider::new(config.clone())?;
+        let instance = GeminiInteractionsProvider::new(config.clone(), self.http.clone())?;
         let summary = ProviderSummary {
             kind: ProviderKind::Gemini,
             base_url: None,
