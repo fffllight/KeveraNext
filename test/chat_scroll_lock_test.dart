@@ -208,7 +208,10 @@ void main() {
       await tester.pump();
 
       var image = tester.widget<Image>(find.byType(Image));
-      expect((image.image as FileImage).file.path, secondFile.path);
+      expect(
+        ((image.image as ResizeImage).imageProvider as FileImage).file.path,
+        secondFile.path,
+      );
 
       core.requests['asset-first']!.complete(
         AssetView(
@@ -223,7 +226,10 @@ void main() {
       await tester.pump();
 
       image = tester.widget<Image>(find.byType(Image));
-      expect((image.image as FileImage).file.path, secondFile.path);
+      expect(
+        ((image.image as ResizeImage).imageProvider as FileImage).file.path,
+        secondFile.path,
+      );
     });
 
     testWidgets(
@@ -419,7 +425,12 @@ void main() {
       final imageFinder = find.byType(Image);
       expect(imageFinder, findsOneWidget);
       final imageWidget = tester.widget<Image>(imageFinder);
-      expect((imageWidget.image as FileImage).file.path, equals(testFile.path));
+      expect(
+        ((imageWidget.image as ResizeImage).imageProvider as FileImage)
+            .file
+            .path,
+        equals(testFile.path),
+      );
     });
   });
 }

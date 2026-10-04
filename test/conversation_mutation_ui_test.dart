@@ -114,8 +114,9 @@ void main() {
       });
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       await tester.runAsync(
+        // The bubble decodes at its 560 logical px width (dpr 1).
         () => precacheImage(
-          FileImage(file),
+          ResizeImage(FileImage(file), width: 560),
           tester.element(find.byType(MaterialApp)),
         ),
       );

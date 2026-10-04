@@ -30,6 +30,11 @@ void main() {
         home: Scaffold(body: MessageBubbleForTesting(message: message)),
       ),
     );
+    // The missing file is reported by the asynchronous image load.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
 
     expect(find.text('Image unavailable'), findsOneWidget);
     expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
@@ -72,7 +77,10 @@ void main() {
       expect(find.text('Image unavailable'), findsNothing);
 
       final image = tester.widget<Image>(find.byType(Image));
-      expect((image.image as FileImage).file.path, testFile.path);
+      expect(
+        ((image.image as ResizeImage).imageProvider as FileImage).file.path,
+        testFile.path,
+      );
     });
   });
 }

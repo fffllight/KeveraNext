@@ -20,6 +20,8 @@ import 'package:kevera_next/src/rust/api/scene_state.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
+const _maxBubbleWidth = 560.0;
+
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     required this.message,
@@ -446,7 +448,7 @@ class MessageBubble extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.only(bottom: tokens.spacing.md),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
+          constraints: const BoxConstraints(maxWidth: _maxBubbleWidth),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: isUser
@@ -464,7 +466,7 @@ class MessageBubble extends StatelessWidget {
                     : null,
                 child: AnimatedContainer(
                   duration: tokens.motion.durationFast,
-                  constraints: const BoxConstraints(maxWidth: 560),
+                  constraints: const BoxConstraints(maxWidth: _maxBubbleWidth),
                   padding: isUser
                       ? EdgeInsets.symmetric(
                           horizontal: tokens.spacing.lg,
@@ -699,7 +701,11 @@ class MessageBubble extends StatelessWidget {
   Widget _buildImagePart(BuildContext context, MessagePartView part) {
     final tokens = context.keTokens;
     final ref = part.reference;
-    if (ref != null && File(ref).existsSync()) {
+    if (ref != null) {
+      // Decode at display width: a camera photo decoded at full resolution
+      // costs tens of MB in the image cache.
+      final cacheWidth =
+          (_maxBubbleWidth * MediaQuery.devicePixelRatioOf(context)).round();
       return Padding(
         padding: EdgeInsets.only(bottom: tokens.spacing.sm),
         child: GestureDetector(
@@ -712,6 +718,7 @@ class MessageBubble extends StatelessWidget {
               child: Image.file(
                 File(ref),
                 width: double.infinity,
+                cacheWidth: cacheWidth,
                 fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => const _ImageUnavailablePart(),
               ),

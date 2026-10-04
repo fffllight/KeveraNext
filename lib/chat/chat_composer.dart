@@ -307,6 +307,10 @@ class ChatComposer extends StatelessWidget {
             file,
             width: 64,
             height: 64,
+            // A thumbnail, not a full-resolution camera decode. The 2x width
+            // keeps the cover crop sharp for landscape photos.
+            cacheWidth: (64 * 2 * MediaQuery.devicePixelRatioOf(context))
+                .round(),
             fit: BoxFit.cover,
             errorBuilder: (_, _, _) => Container(
               width: 64,

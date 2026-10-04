@@ -103,6 +103,10 @@ class _CharacterAvatarState extends State<CharacterAvatar> {
           File(_resolvedPath!),
           width: size,
           height: size,
+          // Card art is decoded for the avatar, not at its full resolution.
+          // The 2x width keeps the cover crop sharp for landscape art.
+          cacheWidth: (size * 2 * MediaQuery.devicePixelRatioOf(context))
+              .round(),
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => _buildFallback(tokens, size),
         ),
