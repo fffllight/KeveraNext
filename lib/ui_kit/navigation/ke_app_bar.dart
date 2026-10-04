@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../theme/ke_surface.dart';
 import '../../theme/tokens/ke_tokens.dart';
 import '../buttons/ke_icon_button.dart';
 
-/// Edge-to-edge Liquid Glass top app bar.
+/// Edge-to-edge top app bar on the page color, matching the tab pages'
+/// `KeLargeTitleHeader`. Content scrolled under it is simply hidden.
 class KeAppBar extends StatelessWidget implements PreferredSizeWidget {
   const KeAppBar({
     super.key,
@@ -80,8 +80,8 @@ class KeAppBar extends StatelessWidget implements PreferredSizeWidget {
 
     return SizedBox(
       height: topInset + tokens.sizes.navHeight,
-      child: KeSurface(
-        role: KeSurfaceRole.navigation,
+      child: ColoredBox(
+        color: tokens.colors.page,
         child: Padding(
           padding: EdgeInsets.only(
             top: topInset,
