@@ -255,7 +255,7 @@ return failed(_that.generationId,_that.assistantMessageId,_that.error,_that.term
 
 class GenerationEvent_ContextSummaryFailed extends GenerationEvent {
   const GenerationEvent_ContextSummaryFailed({required this.generationId, required this.error}): super._();
-
+  
 
 @override final  String generationId;
  final  CoreError error;
@@ -325,7 +325,7 @@ as CoreError,
 
 class GenerationEvent_Started extends GenerationEvent {
   const GenerationEvent_Started({required this.generationId, required this.assistantMessageId}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -395,7 +395,7 @@ as String,
 
 class GenerationEvent_TextDelta extends GenerationEvent {
   const GenerationEvent_TextDelta({required this.generationId, required this.assistantMessageId, required this.delta}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -467,7 +467,7 @@ as String,
 
 class GenerationEvent_ReasoningDelta extends GenerationEvent {
   const GenerationEvent_ReasoningDelta({required this.generationId, required this.assistantMessageId, required this.delta}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -539,7 +539,7 @@ as String,
 
 class GenerationEvent_UsageUpdated extends GenerationEvent {
   const GenerationEvent_UsageUpdated({required this.generationId, this.inputTokens, this.outputTokens, this.totalTokens}): super._();
-
+  
 
 @override final  String generationId;
  final  BigInt? inputTokens;
@@ -613,7 +613,7 @@ as BigInt?,
 
 class GenerationEvent_ToolStateUpdated extends GenerationEvent {
   const GenerationEvent_ToolStateUpdated({required this.generationId, required this.toolRunId, required this.toolName, required this.status}): super._();
-
+  
 
 @override final  String generationId;
  final  String toolRunId;
@@ -687,7 +687,7 @@ as ToolStateView,
 
 class GenerationEvent_Completed extends GenerationEvent {
   const GenerationEvent_Completed({required this.generationId, required this.assistantMessageId}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -757,7 +757,7 @@ as String,
 
 class GenerationEvent_Cancelled extends GenerationEvent {
   const GenerationEvent_Cancelled({required this.generationId, required this.assistantMessageId}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -827,7 +827,7 @@ as String,
 
 class GenerationEvent_Failed extends GenerationEvent {
   const GenerationEvent_Failed({required this.generationId, required this.assistantMessageId, required this.error, required this.terminalPersisted}): super._();
-
+  
 
 @override final  String generationId;
  final  String assistantMessageId;
@@ -1098,7 +1098,7 @@ return event(_that.revision,_that.conversationId,_that.event);case _:
 
 class GenerationWatchUpdate_Snapshot extends GenerationWatchUpdate {
   const GenerationWatchUpdate_Snapshot({required this.revision, required  List<GenerationSnapshot> generations}): _generations = generations,super._();
-
+  
 
 @override final  BigInt revision;
  final  List<GenerationSnapshot> _generations;
@@ -1174,7 +1174,7 @@ as List<GenerationSnapshot>,
 
 class GenerationWatchUpdate_Event extends GenerationWatchUpdate {
   const GenerationWatchUpdate_Event({required this.revision, required this.conversationId, required this.event}): super._();
-
+  
 
 @override final  BigInt revision;
  final  String conversationId;
@@ -1243,7 +1243,7 @@ as GenerationEvent,
 @override
 @pragma('vm:prefer-inline')
 $GenerationEventCopyWith<$Res> get event {
-
+  
   return $GenerationEventCopyWith<$Res>(_self.event, (value) {
     return _then(_self.copyWith(event: value));
   });

@@ -146,7 +146,6 @@ pub(super) async fn run_session(
         scene_state_tool.as_ref().map(|tool| {
             tool.bind_session(
                 generation_id.clone(),
-                conversation_id.clone(),
                 allowed_character_ids,
                 Arc::clone(&pending_scene_state),
             )

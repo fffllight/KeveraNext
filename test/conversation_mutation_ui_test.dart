@@ -1066,10 +1066,6 @@ class FakeKeveraCore implements KeveraCore {
   FakeKeveraCore({
     this.conversations = const [],
     this.messages = const [],
-    this.providerSummaryView = const ProviderSummaryView(
-      kind: ProviderKindView.unconfigured,
-      model: 'mock-model',
-    ),
     this.mutationImpact = const MutationImpactView(hasToolActivity: false),
     this.inspectMutationImpactError,
     this.onEditUserMessage,
@@ -1081,7 +1077,6 @@ class FakeKeveraCore implements KeveraCore {
 
   final List<ConversationView> conversations;
   final List<MessageView> messages;
-  final ProviderSummaryView providerSummaryView;
   final MutationImpactView mutationImpact;
   final Object? inspectMutationImpactError;
   final Future<void> Function(
@@ -1121,9 +1116,6 @@ class FakeKeveraCore implements KeveraCore {
   Future<List<MessageView>> loadMessages({
     required String conversationId,
   }) async => messages;
-
-  @override
-  Future<ProviderSummaryView> providerSummary() async => providerSummaryView;
 
   @override
   Future<List<McpServerView>> listMcpServers() async => const [];
@@ -1328,11 +1320,6 @@ class FakeKeveraCore implements KeveraCore {
 
   @override
   Future<bool> cancelGeneration({required String generationId}) async => true;
-
-  @override
-  Future<bool> cancelConversationGeneration({
-    required String conversationId,
-  }) async => true;
 
   @override
   Future<List<SwipeGroupView>> listSwipeGroups({

@@ -2191,19 +2191,17 @@ async fn provider_eof_is_protocol_failure_not_cancellation() {
 }
 
 #[tokio::test]
-async fn conversation_cancel_works_before_started_is_consumed() {
+async fn cancel_works_before_started_is_consumed() {
     let (_directory, core, conversation_id) = test_core();
     let (sender, mut receiver) = mpsc::unbounded_channel();
-    core.start_text_generation(
-        conversation_id.clone(),
-        "one two three".to_owned(),
-        Arc::new(ChannelSink(sender)),
-    )
-    .unwrap();
-    assert!(
-        core.cancel_conversation_generation(&conversation_id)
-            .unwrap()
-    );
+    let generation_id = core
+        .start_text_generation(
+            conversation_id.clone(),
+            "one two three".to_owned(),
+            Arc::new(ChannelSink(sender)),
+        )
+        .unwrap();
+    assert!(core.cancel_generation(&generation_id).unwrap());
 
     loop {
         if matches!(
@@ -4497,13 +4495,14 @@ async fn active_generation_busy_guard_blocks_all_mutations() {
     configure_network(&core, server.base_url);
 
     let (s1, _r1) = mpsc::unbounded_channel();
-    core.start_generation(
-        conv_id.clone(),
-        "Active prompt".into(),
-        vec![],
-        Arc::new(ChannelSink(s1)),
-    )
-    .unwrap();
+    let generation_id = core
+        .start_generation(
+            conv_id.clone(),
+            "Active prompt".into(),
+            vec![],
+            Arc::new(ChannelSink(s1)),
+        )
+        .unwrap();
 
     let messages = core.storage.load_messages(&conv_id).unwrap();
     let u_id = messages[0].id.clone();
@@ -4533,7 +4532,7 @@ async fn active_generation_busy_guard_blocks_all_mutations() {
     assert_eq!(err_del.unwrap_err().kind, CoreErrorKind::ConversationBusy);
 
     // Cancel the generation so clean up happens
-    core.cancel_conversation_generation(&conv_id).unwrap();
+    core.cancel_generation(&generation_id).unwrap();
 }
 
 #[tokio::test]

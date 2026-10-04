@@ -100,6 +100,7 @@ pub fn save_settings(connection: &Connection, settings: &MomentSettings) -> Resu
     Ok(())
 }
 
+#[cfg(test)]
 pub fn insert_post(connection: &Connection, post: &MomentPost) -> Result<(), CoreError> {
     connection.execute(
         "INSERT INTO moments(id, author_character_id, created_at_ms, body, image_prompt, model, prompt_version)
@@ -301,6 +302,7 @@ pub(crate) fn insert_reaction_in_transaction(
     Ok(())
 }
 
+#[cfg(test)]
 pub fn update_reaction_body(
     connection: &Connection,
     reaction_id: &str,

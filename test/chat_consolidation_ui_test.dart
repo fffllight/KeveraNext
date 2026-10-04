@@ -68,13 +68,6 @@ class FakeConsolidationCore implements KeveraCore {
   ];
 
   @override
-  Future<ProviderSummaryView> providerSummary() async =>
-      const ProviderSummaryView(
-        kind: ProviderKindView.unconfigured,
-        model: 'mock-model',
-      );
-
-  @override
   Future<List<McpServerView>> listMcpServers() async => const [];
 
   @override

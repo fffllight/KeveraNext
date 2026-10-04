@@ -1091,26 +1091,6 @@ impl KeveraCore {
             .map(Into::into)
     }
 
-    pub fn create_conversation_with_profile(
-        &self,
-        title: String,
-        character_id: Option<String>,
-        persona_id: Option<String>,
-        prompt_preset_id: Option<String>,
-        auto_title: Option<bool>,
-    ) -> Result<ConversationView, CoreError> {
-        self.inner
-            .storage
-            .create_conversation_with_profile(
-                &title,
-                character_id.as_deref(),
-                persona_id.as_deref(),
-                prompt_preset_id.as_deref(),
-                auto_title.unwrap_or(false),
-            )
-            .map(Into::into)
-    }
-
     pub fn update_conversation_profile(
         &self,
         conversation_id: String,
@@ -1150,42 +1130,6 @@ impl KeveraCore {
             .storage
             .get_character(&id)
             .map(|opt| opt.map(Into::into))
-    }
-
-    pub fn update_character(
-        &self,
-        id: String,
-        name: String,
-        definition: String,
-    ) -> Result<CharacterView, CoreError> {
-        self.inner
-            .storage
-            .update_character(&id, &name, &definition)
-            .map(Into::into)
-    }
-
-    pub fn update_character_full(
-        &self,
-        id: String,
-        name: String,
-        definition: String,
-        first_message: Option<String>,
-        alternate_greetings: Vec<String>,
-    ) -> Result<CharacterView, CoreError> {
-        self.inner
-            .storage
-            .update_character_full(&id, &name, &definition, first_message, alternate_greetings)
-            .map(Into::into)
-    }
-
-    pub fn set_character_image_asset_id(
-        &self,
-        id: String,
-        asset_id: Option<String>,
-    ) -> Result<(), CoreError> {
-        self.inner
-            .storage
-            .set_character_image_asset_id(&id, asset_id.as_deref())
     }
 
     pub fn duplicate_character(&self, id: String) -> Result<CharacterView, CoreError> {
@@ -1251,13 +1195,6 @@ impl KeveraCore {
             .storage
             .list_personas()
             .map(|items| items.into_iter().map(Into::into).collect())
-    }
-
-    pub fn get_persona(&self, id: String) -> Result<Option<PersonaView>, CoreError> {
-        self.inner
-            .storage
-            .get_persona(&id)
-            .map(|opt| opt.map(Into::into))
     }
 
     pub fn update_persona(
@@ -1354,40 +1291,6 @@ impl KeveraCore {
         self.inner.storage.delete_prompt_preset(&id)
     }
 
-    pub fn add_custom_prompt_to_preset(
-        &self,
-        preset_id: String,
-        name: String,
-        content: String,
-    ) -> Result<PromptPresetView, CoreError> {
-        self.inner
-            .storage
-            .add_custom_prompt_to_preset(&preset_id, &name, &content)?;
-        self.inner
-            .storage
-            .get_prompt_preset(&preset_id)?
-            .map(Into::into)
-            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
-    }
-
-    pub fn update_custom_prompt_in_preset(
-        &self,
-        preset_id: String,
-        module_id: String,
-        name: String,
-        content: String,
-        enabled: bool,
-    ) -> Result<PromptPresetView, CoreError> {
-        self.inner
-            .storage
-            .update_custom_prompt_in_preset(&preset_id, &module_id, &name, &content, enabled)?;
-        self.inner
-            .storage
-            .get_prompt_preset(&preset_id)?
-            .map(Into::into)
-            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
-    }
-
     pub fn delete_custom_prompt_from_preset(
         &self,
         preset_id: String,
@@ -1396,21 +1299,6 @@ impl KeveraCore {
         self.inner
             .storage
             .delete_custom_prompt_from_preset(&preset_id, &module_id)?;
-        self.inner
-            .storage
-            .get_prompt_preset(&preset_id)?
-            .map(Into::into)
-            .ok_or_else(|| CoreError::not_found("Prompt preset not found."))
-    }
-
-    pub fn reorder_custom_prompts_in_preset(
-        &self,
-        preset_id: String,
-        ordered_ids: Vec<String>,
-    ) -> Result<PromptPresetView, CoreError> {
-        self.inner
-            .storage
-            .reorder_custom_prompts_in_preset(&preset_id, &ordered_ids)?;
         self.inner
             .storage
             .get_prompt_preset(&preset_id)?
@@ -1668,12 +1556,6 @@ impl KeveraCore {
         self.inner.storage.set_album_asset_hidden(&asset_id, hidden)
     }
 
-    pub fn open_album_asset(&self, asset_id: String) -> Result<Vec<u8>, CoreError> {
-        let path = self.inner.storage.resolve_asset_file(&asset_id)?;
-        std::fs::read(&path)
-            .map_err(|e| CoreError::internal(format!("Failed to read asset {asset_id}: {e}")))
-    }
-
     pub fn scan_unmaterialized_tool_images(&self) -> Result<ScanReportView, CoreError> {
         let report = self.inner.storage.scan_unmaterialized_tool_images()?;
         Ok(report.into())
@@ -1689,6 +1571,7 @@ impl KeveraCore {
             .map(Into::into)
     }
 
+    #[cfg(test)]
     pub fn provider_summary(&self) -> Result<ProviderSummaryView, CoreError> {
         self.inner.provider_summary().map(Into::into)
     }
@@ -2275,15 +2158,6 @@ impl KeveraCore {
             .delete_message_and_subsequent(&conversation_id, &message_id)
     }
 
-    pub fn truncate_conversation_after(
-        &self,
-        conversation_id: String,
-        message_id: String,
-    ) -> Result<(), CoreError> {
-        self.inner
-            .truncate_conversation_after(&conversation_id, &message_id)
-    }
-
     pub fn create_generation_subscription(&self) -> Result<String, CoreError> {
         self.inner.observations.create_subscription()
     }
@@ -2319,13 +2193,6 @@ impl KeveraCore {
 
     pub fn cancel_generation(&self, generation_id: String) -> Result<bool, CoreError> {
         self.inner.cancel_generation(&generation_id)
-    }
-
-    pub fn cancel_conversation_generation(
-        &self,
-        conversation_id: String,
-    ) -> Result<bool, CoreError> {
-        self.inner.cancel_conversation_generation(&conversation_id)
     }
 
     pub fn prepare_conversation_export(
@@ -2845,14 +2712,6 @@ impl KeveraCore {
     }
 
     // --- Scene State Methods ---
-
-    pub fn get_scene_state(&self, conversation_id: String) -> Result<SceneStateView, CoreError> {
-        let state = self
-            .inner
-            .storage
-            .get_active_scene_state(&conversation_id)?;
-        Ok(state.into())
-    }
 
     pub fn get_active_scene_snapshot(
         &self,

@@ -42,13 +42,6 @@ class FakeExportKeveraCore implements KeveraCore {
   }) async => messages;
 
   @override
-  Future<ProviderSummaryView> providerSummary() async =>
-      const ProviderSummaryView(
-        kind: ProviderKindView.unconfigured,
-        model: 'mock-model',
-      );
-
-  @override
   Future<List<McpServerView>> listMcpServers() async => const [];
 
   @override

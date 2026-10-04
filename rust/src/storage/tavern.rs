@@ -414,6 +414,7 @@ impl Storage {
 }
 
 impl Storage {
+    #[cfg(test)]
     pub(crate) fn load_tavern_variables(
         &self,
         conversation_id: &str,

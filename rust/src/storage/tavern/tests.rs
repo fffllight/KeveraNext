@@ -55,14 +55,16 @@ fn tavern_snapshot_uses_edited_character_greetings() {
     let chat = core
         .create_character_chat(character.id.clone(), None)
         .unwrap();
-    core.update_character_full(
-        character.id,
-        "Original".into(),
-        "CARD".into(),
-        Some("NEW".into()),
-        vec!["NEW ALT".into()],
-    )
-    .unwrap();
+    core.inner
+        .storage
+        .update_character_full(
+            &character.id,
+            "Original",
+            "CARD",
+            Some("NEW".into()),
+            vec!["NEW ALT".into()],
+        )
+        .unwrap();
     let snapshot: Value =
         serde_json::from_str(&core.load_tavern_snapshot(chat.id).unwrap()).unwrap();
     assert_eq!(snapshot["greetings"]["first_mes"], "NEW");
@@ -670,12 +672,14 @@ fn tavern_imported_variables_use_one_owner_and_export_current_values() {
         "extensions":{"tavern_helper":{"variables":{"count":9},"scripts":[],"unknown":"preserved"}}
     })).unwrap(), "variables.json".into(), false).unwrap();
     let chat = core
+        .inner
+        .storage
         .create_conversation_with_profile(
-            "Variables".into(),
-            Some(character.id.clone()),
+            "Variables",
+            Some(&character.id),
             None,
-            Some(preset.id.clone()),
-            Some(false),
+            Some(&preset.id),
+            false,
         )
         .unwrap();
     for (scope, expected) in [

@@ -85,6 +85,7 @@ impl AssetStore {
         })
     }
 
+    #[cfg(test)]
     pub fn assets_dir(&self) -> &Path {
         &self.assets_dir
     }

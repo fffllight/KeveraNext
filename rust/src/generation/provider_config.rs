@@ -4,10 +4,7 @@ use super::CoreInner;
 use crate::{
     error::CoreError,
     logging::{LogStore, logged_provider},
-    provider::{
-        GeminiInteractionsConfig, GeminiInteractionsProvider, OpenAiCompatibleConfig,
-        OpenAiCompatibleProvider, Provider,
-    },
+    provider::Provider,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +73,7 @@ impl CoreInner {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn provider_summary(&self) -> Result<ProviderSummary, CoreError> {
         self.provider
             .lock()
@@ -246,7 +244,11 @@ impl CoreInner {
         crate::storage::provider_profiles::delete_provider_profile(&conn, id)?;
         Ok(())
     }
+}
 
+/// Direct provider setup for tests; production configures providers through profiles.
+#[cfg(test)]
+impl CoreInner {
     pub fn configure_open_ai_compatible(
         &self,
         base_url: String,
@@ -255,6 +257,8 @@ impl CoreInner {
         allow_insecure_http: bool,
     ) -> Result<ProviderSummary, CoreError> {
         let _reservation = self.reserve_provider_mutation()?;
+        use crate::provider::{OpenAiCompatibleConfig, OpenAiCompatibleProvider};
+
         let config = OpenAiCompatibleConfig {
             base_url,
             api_key,
@@ -292,6 +296,8 @@ impl CoreInner {
         model: String,
     ) -> Result<ProviderSummary, CoreError> {
         let _reservation = self.reserve_provider_mutation()?;
+        use crate::provider::{GeminiInteractionsConfig, GeminiInteractionsProvider};
+
         let config = GeminiInteractionsConfig {
             api_key,
             model,

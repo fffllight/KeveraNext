@@ -170,7 +170,7 @@ unassigned.
     cancellation token.
 14. Canonical conversation mutation and causal linear history truncation in Rust Core
     (`edit_user_message`, `edit_user_message_and_regenerate`, `regenerate_assistant`,
-    `retry_generation`, `delete_message_and_subsequent`, `truncate_conversation_after`).
+    `retry_generation`, `delete_message_and_subsequent`).
 15. Atomic Stage A SQLite transaction (linear truncation, cascade generation/tool deletion,
     continuation invalidation, atomic image import, retention, and orphan asset pruning).
 16. Conversation busy guard rejecting concurrent mutations during active generation with

@@ -448,6 +448,7 @@ impl KeveraCore {
             .stop_tavern_generation(&conversation_id, &generation_id, &run_id)
     }
 
+    #[cfg(test)]
     pub fn load_tavern_variables(
         &self,
         conversation_id: String,

@@ -140,9 +140,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ModelTaskSettings dco_decode_box_autoadd_model_task_settings(dynamic raw);
 
   @protected
-  PersonaView dco_decode_box_autoadd_persona_view(dynamic raw);
-
-  @protected
   PromptInteropView dco_decode_box_autoadd_prompt_interop_view(dynamic raw);
 
   @protected
@@ -179,9 +176,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SupplierInput dco_decode_box_autoadd_supplier_input(dynamic raw);
-
-  @protected
-  TavernVariableScope dco_decode_box_autoadd_tavern_variable_scope(dynamic raw);
 
   @protected
   TavernVariableVersion dco_decode_box_autoadd_tavern_variable_version(
@@ -532,9 +526,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LogCategoryView? dco_decode_opt_box_autoadd_log_category_view(dynamic raw);
 
   @protected
-  PersonaView? dco_decode_opt_box_autoadd_persona_view(dynamic raw);
-
-  @protected
   PromptInteropView? dco_decode_opt_box_autoadd_prompt_interop_view(
     dynamic raw,
   );
@@ -823,9 +814,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  PersonaView sse_decode_box_autoadd_persona_view(SseDeserializer deserializer);
-
-  @protected
   PromptInteropView sse_decode_box_autoadd_prompt_interop_view(
     SseDeserializer deserializer,
   );
@@ -872,11 +860,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SupplierInput sse_decode_box_autoadd_supplier_input(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  TavernVariableScope sse_decode_box_autoadd_tavern_variable_scope(
     SseDeserializer deserializer,
   );
 
@@ -1333,11 +1316,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  PersonaView? sse_decode_opt_box_autoadd_persona_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   PromptInteropView? sse_decode_opt_box_autoadd_prompt_interop_view(
     SseDeserializer deserializer,
   );
@@ -1716,12 +1694,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_persona_view(
-    PersonaView self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_prompt_interop_view(
     PromptInteropView self,
     SseSerializer serializer,
@@ -1778,12 +1750,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_supplier_input(
     SupplierInput self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_tavern_variable_scope(
-    TavernVariableScope self,
     SseSerializer serializer,
   );
 
@@ -2366,12 +2332,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_log_category_view(
     LogCategoryView? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_persona_view(
-    PersonaView? self,
     SseSerializer serializer,
   );
 

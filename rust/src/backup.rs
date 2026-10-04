@@ -126,6 +126,7 @@ fn validate_manifest_layout(manifest: &BackupManifest) -> Result<(), CoreError> 
     Ok(())
 }
 
+#[cfg(test)]
 pub fn compute_sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);

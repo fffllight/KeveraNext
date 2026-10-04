@@ -6,13 +6,13 @@ pub mod validation;
 
 pub use self::{
     model::{
-        AffectDelta, AffectState, CharacterRuntimeState, CustomVariableValue, EnvironmentState,
-        SceneState, SceneStateChange, SceneStateSettings, SceneStateSnapshot,
+        AffectState, CharacterRuntimeState, CustomVariableValue, EnvironmentState, SceneState,
+        SceneStateChange, SceneStateSettings, SceneStateSnapshot,
     },
-    projection::{project_affect_to_natural_language, project_to_prompt},
-    reducer::{PatchResult, RejectedOp, SceneStateOp, apply_patch, compute_scene_state_diff},
-    tool::{ActiveSceneSession, SceneSessionGuard, UpdateSceneStateTool},
-    validation::{is_path_locked, normalize_path, parse_path},
+    projection::project_to_prompt,
+    reducer::{SceneStateOp, apply_patch, compute_scene_state_diff},
+    tool::UpdateSceneStateTool,
+    validation::normalize_path,
 };
 
 #[cfg(test)]
@@ -20,7 +20,7 @@ mod tests {
     use serde_json::json;
     use std::collections::HashMap;
 
-    use super::*;
+    use super::{model::AffectDelta, projection::project_affect_to_natural_language, *};
 
     #[test]
     fn affect_delta_clamping_and_limits() {
@@ -276,12 +276,7 @@ mod tests {
 
         let tool = Arc::new(UpdateSceneStateTool::new());
         let pending = Arc::new(Mutex::new(SceneState::default()));
-        let _guard = tool.bind_session(
-            "generation".to_owned(),
-            "conversation".to_owned(),
-            Vec::new(),
-            Arc::clone(&pending),
-        );
+        let _guard = tool.bind_session("generation".to_owned(), Vec::new(), Arc::clone(&pending));
 
         let execution = tool
             .execute(

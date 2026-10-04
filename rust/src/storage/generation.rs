@@ -946,13 +946,19 @@ pub(crate) fn recover_nonterminal_generations_in(
         }
         transaction.execute(
             "UPDATE generations
-             SET status = 'interrupted',
+             SET status = ?5,
                  error_kind = 'Interrupted',
                  error_user_message = ?3,
                  error_debug_context = ?4,
                  updated_at_ms = ?2
              WHERE id = ?1",
-            params![generation_id, now, user_message, debug_context],
+            params![
+                generation_id,
+                now,
+                user_message,
+                debug_context,
+                GenerationStatus::Interrupted.as_str()
+            ],
         )?;
     }
     transaction.commit()?;

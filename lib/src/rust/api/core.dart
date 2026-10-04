@@ -28,12 +28,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<RequestHeader> headers,
   });
 
-  Future<PromptPresetView> addCustomPromptToPreset({
-    required String presetId,
-    required String name,
-    required String content,
-  });
-
   Future<PromptPresetView> addCustomPromptToPresetV2({
     required String presetId,
     required String name,
@@ -86,8 +80,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required List<RequestHeader> headers,
   });
 
-  Future<bool> cancelConversationGeneration({required String conversationId});
-
   Future<bool> cancelGeneration({required String generationId});
 
   Future<void> cancelModelTask({required String requestId});
@@ -137,14 +129,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<ConversationView> createConversation({
     required String title,
-    bool? autoTitle,
-  });
-
-  Future<ConversationView> createConversationWithProfile({
-    required String title,
-    String? characterId,
-    String? personaId,
-    String? promptPresetId,
     bool? autoTitle,
   });
 
@@ -266,11 +250,7 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<MomentSettingsView> getMomentSettings();
 
-  Future<PersonaView?> getPersona({required String id});
-
   Future<PromptPresetView?> getPromptPreset({required String id});
-
-  Future<SceneStateView> getSceneState({required String conversationId});
 
   Future<SceneStateSettingsView> getSceneStateSettings();
 
@@ -349,11 +329,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<String> loadTavernSnapshot({required String conversationId});
 
-  Future<TavernVariableSnapshot> loadTavernVariables({
-    required String conversationId,
-    required TavernVariableScope scope,
-  });
-
   Future<List<MomentPostView>> momentFeed();
 
   static Future<KeveraCore> open({
@@ -363,8 +338,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     dataDirectory: dataDirectory,
     enableDebugTools: enableDebugTools,
   );
-
-  Future<Uint8List> openAlbumAsset({required String assetId});
 
   Future<PreparedExportView> prepareConversationExport({
     required String conversationId,
@@ -399,8 +372,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required String fileName,
   });
 
-  Future<ProviderSummaryView> providerSummary();
-
   Future<String> regenerateAssistant({
     required String conversationId,
     required String assistantMessageId,
@@ -411,11 +382,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
   Future<void> renameConversation({
     required String conversationId,
     required String title,
-  });
-
-  Future<PromptPresetView> reorderCustomPromptsInPreset({
-    required String presetId,
-    required List<String> orderedIds,
   });
 
   Future<void> reorderModels({
@@ -529,8 +495,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     required bool hidden,
   });
 
-  Future<void> setCharacterImageAssetId({required String id, String? assetId});
-
   Future<void> setContextSummaryEnabled({required bool enabled});
 
   Future<void> setConversationArchived({
@@ -625,30 +589,11 @@ abstract class KeveraCore implements RustOpaqueInterface {
 
   Future<bool> toggleUserMomentLike({required String momentId});
 
-  Future<void> truncateConversationAfter({
-    required String conversationId,
-    required String messageId,
-  });
-
   Future<void> unwatchGenerations({required String subscriptionId});
-
-  Future<CharacterView> updateCharacter({
-    required String id,
-    required String name,
-    required String definition,
-  });
 
   Future<void> updateCharacterCardFields({
     required String id,
     required CharacterCardEditInput input,
-  });
-
-  Future<CharacterView> updateCharacterFull({
-    required String id,
-    required String name,
-    required String definition,
-    String? firstMessage,
-    required List<String> alternateGreetings,
   });
 
   Future<void> updateConversationProfile({
@@ -656,14 +601,6 @@ abstract class KeveraCore implements RustOpaqueInterface {
     String? characterId,
     String? personaId,
     required String promptPresetId,
-  });
-
-  Future<PromptPresetView> updateCustomPromptInPreset({
-    required String presetId,
-    required String moduleId,
-    required String name,
-    required String content,
-    required bool enabled,
   });
 
   Future<PromptPresetView> updateCustomPromptInPresetV2({

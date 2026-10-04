@@ -195,7 +195,7 @@ return message(_that.messageId);case _:
 
 class TavernVariableScope_Global extends TavernVariableScope {
   const TavernVariableScope_Global(): super._();
-
+  
 
 
 
@@ -227,7 +227,7 @@ String toString() {
 
 class TavernVariableScope_Preset extends TavernVariableScope {
   const TavernVariableScope_Preset(): super._();
-
+  
 
 
 
@@ -259,7 +259,7 @@ String toString() {
 
 class TavernVariableScope_Character extends TavernVariableScope {
   const TavernVariableScope_Character(): super._();
-
+  
 
 
 
@@ -291,7 +291,7 @@ String toString() {
 
 class TavernVariableScope_Chat extends TavernVariableScope {
   const TavernVariableScope_Chat(): super._();
-
+  
 
 
 
@@ -323,7 +323,7 @@ String toString() {
 
 class TavernVariableScope_Message extends TavernVariableScope {
   const TavernVariableScope_Message({required this.messageId}): super._();
-
+  
 
  final  String messageId;
 

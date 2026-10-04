@@ -237,6 +237,7 @@ pub fn write_card_chunks(
     Ok(output)
 }
 
+#[cfg(test)]
 /// Writes a single `tEXt` chunk to PNG, replacing any existing chunk with the same keyword.
 pub fn write_card_chunk(png: &[u8], keyword: &str, json: &[u8]) -> Result<Vec<u8>, CoreError> {
     write_card_chunks(png, &[(keyword, json)])

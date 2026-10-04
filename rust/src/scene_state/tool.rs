@@ -14,7 +14,6 @@ use crate::tool::{Tool, ToolDefinition, ToolError, ToolExecution, ToolFuture, To
 
 pub struct ActiveSceneSession {
     pub generation_id: String,
-    pub conversation_id: String,
     pub allowed_character_ids: Vec<String>,
     pub pending_state: Arc<Mutex<SceneState>>,
     pub applied_ops_count: Arc<AtomicUsize>,
@@ -44,13 +43,11 @@ impl UpdateSceneStateTool {
     pub fn bind_session(
         self: &Arc<Self>,
         generation_id: String,
-        conversation_id: String,
         allowed_character_ids: Vec<String>,
         pending_state: Arc<Mutex<SceneState>>,
     ) -> SceneSessionGuard {
         let active = ActiveSceneSession {
             generation_id: generation_id.clone(),
-            conversation_id,
             allowed_character_ids,
             pending_state,
             applied_ops_count: Arc::new(AtomicUsize::new(0)),

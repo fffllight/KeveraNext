@@ -165,11 +165,13 @@ impl Storage {
             .map_err(|error| CoreError::internal(format!("asset operation gate poisoned: {error}")))
     }
 
+    #[cfg(test)]
     pub fn persist_asset(&self, asset: &crate::asset::Asset) -> Result<(), CoreError> {
         let connection = self.lock()?;
         insert_asset_row(&connection, asset)
     }
 
+    #[cfg(test)]
     pub fn import_asset_from_bytes(
         &self,
         bytes: &[u8],

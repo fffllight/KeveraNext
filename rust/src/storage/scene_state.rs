@@ -55,6 +55,7 @@ impl Storage {
         get_active_scene_snapshot_conn(&connection, conversation_id)
     }
 
+    #[cfg(test)]
     pub fn get_active_scene_state(&self, conversation_id: &str) -> Result<SceneState, CoreError> {
         let connection = self.lock()?;
         match get_active_scene_snapshot_conn(&connection, conversation_id)? {

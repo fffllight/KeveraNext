@@ -28,6 +28,7 @@ pub struct EditUserMessageParams<'a> {
 }
 
 impl Storage {
+    #[cfg(test)]
     pub fn truncate_conversation_after(
         &self,
         conversation_id: &str,

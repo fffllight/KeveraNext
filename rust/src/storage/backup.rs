@@ -110,6 +110,7 @@ impl Storage {
         create_sqlite_snapshot(&conn, dest_path)
     }
 
+    #[cfg(test)]
     pub fn apply_restore(
         &self,
         staging_dir: &Path,

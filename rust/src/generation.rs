@@ -37,7 +37,6 @@ pub trait EventSink: Send + Sync {
 }
 
 struct SessionControl {
-    conversation_id: String,
     cancellation: CancellationToken,
     abort: Option<AbortHandle>,
 }
@@ -306,6 +305,7 @@ impl CoreInner {
             .and_then(|k| k.clone())
     }
 
+    #[cfg(test)]
     pub fn configure_prompt_budget(
         &self,
         context_window_tokens: Option<u64>,
@@ -845,16 +845,6 @@ impl CoreInner {
             .delete_message_and_subsequent(conversation_id, message_id)
     }
 
-    pub fn truncate_conversation_after(
-        self: &Arc<Self>,
-        conversation_id: &str,
-        message_id: &str,
-    ) -> Result<(), CoreError> {
-        let _reservation = self.reserve_conversation(conversation_id)?;
-        self.storage
-            .truncate_conversation_after(conversation_id, message_id)
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn launch_generation_session(
         self: &Arc<Self>,
@@ -891,7 +881,6 @@ impl CoreInner {
             .insert(
                 generation_id.clone(),
                 SessionControl {
-                    conversation_id: conversation_id.clone(),
                     cancellation: cancellation.clone(),
                     abort: None,
                 },
@@ -1125,7 +1114,6 @@ impl CoreInner {
             .insert(
                 generation_id.clone(),
                 SessionControl {
-                    conversation_id,
                     cancellation,
                     abort: Some(task.abort_handle()),
                 },
@@ -1690,21 +1678,6 @@ impl CoreInner {
         Ok(true)
     }
 
-    pub fn cancel_conversation_generation(&self, conversation_id: &str) -> Result<bool, CoreError> {
-        let state = self
-            .generation_state
-            .lock()
-            .map_err(|_| CoreError::internal("generation state lock was poisoned"))?;
-        let mut cancelled = false;
-        for control in state.sessions.values() {
-            if control.conversation_id == conversation_id {
-                control.cancellation.cancel();
-                cancelled = true;
-            }
-        }
-        Ok(cancelled)
-    }
-
     pub(crate) async fn list_mcp_servers(&self) -> Vec<McpServerStatus> {
         self.mcp_manager.list_status().await
     }
@@ -1772,6 +1745,7 @@ impl CoreInner {
         crate::export::prepare_export_file(self.storage.root_dir(), &export, format)
     }
 
+    #[cfg(test)]
     pub fn prepare_full_backup(&self) -> Result<crate::backup::PreparedBackup, CoreError> {
         self.prepare_full_backup_with_api_keys(None)
     }
@@ -1821,6 +1795,7 @@ impl CoreInner {
         })
     }
 
+    #[cfg(test)]
     pub fn apply_restore(&self, backup_archive_path: &str) -> Result<(), CoreError> {
         let restored = self.restore_backup(backup_archive_path)?;
         restored.reinitialize_error.map_or(Ok(()), Err)

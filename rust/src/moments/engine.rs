@@ -245,6 +245,7 @@ impl ConcurrencyGate {
         }
     }
 
+    #[cfg(test)]
     pub fn running_count(&self) -> usize {
         self.running.load(Ordering::SeqCst)
     }

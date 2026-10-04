@@ -426,6 +426,7 @@ impl Storage {
             .map_err(Into::into)
     }
 
+    #[cfg(test)]
     pub fn update_character_full(
         &self,
         id: &str,
@@ -467,6 +468,7 @@ impl Storage {
         })
     }
 
+    #[cfg(test)]
     pub fn update_character(
         &self,
         id: &str,
@@ -605,22 +607,14 @@ impl Storage {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn set_character_card_raw(
         &self,
         character_id: &str,
         raw_bytes: Vec<u8>,
     ) -> Result<(), CoreError> {
-        self.set_character_card_raw_with_format(character_id, &raw_bytes, "json")
-    }
-
-    pub fn set_character_card_raw_with_format(
-        &self,
-        character_id: &str,
-        raw_bytes: &[u8],
-        format: &str,
-    ) -> Result<(), CoreError> {
         let connection = self.lock()?;
-        upsert_character_card_raw_in(&connection, character_id, raw_bytes, format)
+        upsert_character_card_raw_in(&connection, character_id, &raw_bytes, "json")
     }
 
     pub fn get_character_card_raw(&self, character_id: &str) -> Result<Option<Vec<u8>>, CoreError> {
@@ -635,6 +629,7 @@ impl Storage {
         Ok(result.map(|s| s.into_bytes()))
     }
 
+    #[cfg(test)]
     pub fn set_character_image_asset_id(
         &self,
         id: &str,
@@ -1150,6 +1145,7 @@ impl Storage {
     }
 
     // --- Preset Custom Modules Management ---
+    #[cfg(test)]
     pub fn add_custom_prompt_to_preset(
         &self,
         preset_id: &str,
@@ -1303,6 +1299,7 @@ impl Storage {
         })
     }
 
+    #[cfg(test)]
     pub fn update_custom_prompt_in_preset(
         &self,
         preset_id: &str,
@@ -1529,6 +1526,7 @@ impl Storage {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn reorder_custom_prompts_in_preset(
         &self,
         preset_id: &str,

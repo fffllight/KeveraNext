@@ -38,13 +38,6 @@ class _FakeRpCore implements KeveraCore {
   Future<List<PromptPresetSummaryView>> listPromptPresets() async => presets;
 
   @override
-  Future<ProviderSummaryView> providerSummary() async =>
-      const ProviderSummaryView(
-        kind: ProviderKindView.unconfigured,
-        model: 'mock-model',
-      );
-
-  @override
   Future<List<McpServerView>> listMcpServers() async => const [];
 
   @override
