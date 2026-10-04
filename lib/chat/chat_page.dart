@@ -1,6 +1,3 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
-import 'package:kevera_next/logging/application_log_capture.dart';
-
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -10,14 +7,14 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kevera_next/chat/chat_composer.dart';
+import 'package:kevera_next/chat/chat_generation_monitor.dart';
 import 'package:kevera_next/chat/chat_model_tasks.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
-import 'package:kevera_next/chat/message_bubble.dart';
-import 'package:kevera_next/chat/message_text_editor_page.dart';
-import 'package:kevera_next/chat/live_message_projection.dart';
 import 'package:kevera_next/chat/conversation_export_dialog.dart';
 import 'package:kevera_next/chat/frame_event_coalescer.dart';
-import 'package:kevera_next/chat/chat_generation_monitor.dart';
+import 'package:kevera_next/chat/live_message_projection.dart';
+import 'package:kevera_next/chat/message_bubble.dart';
+import 'package:kevera_next/chat/message_text_editor_page.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/chat/widgets/chat_suggestion_chips.dart';
@@ -25,6 +22,7 @@ import 'package:kevera_next/chat/widgets/model_quick_switch_sheet.dart';
 import 'package:kevera_next/chat/widgets/prompt_context_quick_switch_sheet.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
@@ -33,8 +31,9 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
-import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/tavern/tavern_page.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({

@@ -1,8 +1,8 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class MockKeveraCore implements KeveraCore {
   MockKeveraCore({this.conversations = const [], this.presets = const []});

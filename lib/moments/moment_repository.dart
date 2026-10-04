@@ -1,8 +1,7 @@
-import 'package:kevera_next/logging/application_log_capture.dart';
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';
 

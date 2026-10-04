@@ -18,8 +18,8 @@ import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/shell/ke_tab_bar.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
-import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/src/rust/api/logging.dart';
+import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 import 'character_card_interop_ui_test.dart' as interop;
@@ -27,7 +27,6 @@ import 'chat_consolidation_ui_test.dart' as existing;
 import 'conversation_backup_restore_ui_test.dart' as backup;
 import 'local_search_ui_test.dart' as search;
 import 'rp/album_photo_viewer_test.dart' as album;
-
 import 'toast_test_support.dart';
 
 class SlowRepo extends album.FakeAlbumRepository {

@@ -3,10 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kevera_next/src/rust/api/core.dart';
 
 import 'helpers/message_bubble_for_testing.dart';
-
-import 'package:kevera_next/src/rust/api/core.dart';
 
 void main() {
   testWidgets('renders image unavailable when file does not exist', (

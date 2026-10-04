@@ -1,7 +1,7 @@
-import 'package:kevera_next/platform/display_activity.dart';
-import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/platform/display_activity.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 import '../../settings/display_settings_scope.dart';
 import '../../theme/tokens/ke_tokens.dart';

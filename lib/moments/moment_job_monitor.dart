@@ -1,10 +1,9 @@
-import 'package:kevera_next/logging/application_log_capture.dart';
-
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:kevera_next/chat/generation_presentation.dart';
 import 'package:kevera_next/l10n/app_localizations.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';

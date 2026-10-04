@@ -1,12 +1,11 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:markdown/markdown.dart' as md;
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../../settings/display_settings_scope.dart';
 import '../../theme/kevera_theme.dart';

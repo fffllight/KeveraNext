@@ -5,11 +5,10 @@ import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
+import 'package:kevera_next/rp/album/lru_cache.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
-
-import 'package:kevera_next/rp/album/lru_cache.dart';
 
 class AlbumShelfPage extends StatefulWidget {
   const AlbumShelfPage({

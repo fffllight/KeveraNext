@@ -1,6 +1,6 @@
-import 'package:kevera_next/platform/display_activity.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:kevera_next/platform/display_activity.dart';
 
 import '../../theme/tokens/ke_tokens.dart';
 

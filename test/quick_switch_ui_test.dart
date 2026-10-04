@@ -1,4 +1,3 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +8,7 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class FakeQuickSwitchCore implements KeveraCore {
   FakeQuickSwitchCore({

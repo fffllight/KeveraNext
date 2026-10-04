@@ -1,4 +1,3 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
@@ -8,6 +7,7 @@ import 'package:kevera_next/rp/character_home_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class _FakeHomeCore implements KeveraCore {
   _FakeHomeCore({

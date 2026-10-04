@@ -1,5 +1,3 @@
-import 'package:kevera_next/src/rust/error.dart';
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +6,7 @@ import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
+import 'package:kevera_next/src/rust/error.dart';
 
 /// One application-owned task state per conversation; pages request reloads.
 /// Core owns prompts, validation, results and persistence.

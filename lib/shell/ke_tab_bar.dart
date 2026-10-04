@@ -1,5 +1,3 @@
-import 'package:kevera_next/platform/display_activity.dart';
-
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -7,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:kevera_next/platform/display_activity.dart';
 
 import '../theme/glass/ke_glass_surface.dart';
 import '../theme/glass/ke_liquid_glass_filter.dart';

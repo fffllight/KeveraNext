@@ -1,9 +1,8 @@
-import 'package:kevera_next/platform/display_activity.dart';
 import 'package:flutter/material.dart';
-
-import '../buttons/ke_pressable.dart';
+import 'package:kevera_next/platform/display_activity.dart';
 
 import '../../theme/tokens/ke_tokens.dart';
+import '../buttons/ke_pressable.dart';
 
 class KeSegment<T> {
   const KeSegment({required this.value, required this.label, this.icon});

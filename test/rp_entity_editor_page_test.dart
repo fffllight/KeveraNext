@@ -1,11 +1,10 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/rp/rp_entity_editor_page.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 void main() {
   group('RpEntityEditorPage', () {

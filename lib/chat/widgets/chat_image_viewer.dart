@@ -1,10 +1,9 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
-import 'package:kevera_next/theme/kevera_theme.dart';
-
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 /// Fullscreen viewer for chat image attachments using InteractiveViewer.
 class ChatImageViewer extends StatelessWidget {

@@ -1,4 +1,3 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
@@ -6,6 +5,7 @@ import 'package:kevera_next/scene_state/scene_state_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class SceneStateDiffSheet extends StatefulWidget {
   const SceneStateDiffSheet({

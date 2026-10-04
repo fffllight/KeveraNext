@@ -1,9 +1,9 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 void main() {
   group('ConversationProfileForm UI', () {

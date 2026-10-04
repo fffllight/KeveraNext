@@ -1,9 +1,5 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'helpers/message_bubble_for_testing.dart';
-
 import 'package:kevera_next/chat/widgets/ke_markdown.dart';
 import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
@@ -11,6 +7,9 @@ import 'package:kevera_next/settings/display_settings_page.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'helpers/message_bubble_for_testing.dart';
 
 class _FakeCore implements KeveraCore {
   _FakeCore(this.stored);

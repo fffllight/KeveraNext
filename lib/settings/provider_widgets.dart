@@ -1,9 +1,9 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:kevera_next/settings/settings_icon.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
+import 'package:kevera_next/settings/settings_icon.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 String providerProtocolLabel(AppLocalizations l10n, String protocol) =>
     switch (protocol) {

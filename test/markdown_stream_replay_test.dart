@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
 import 'package:kevera_next/chat/widgets/ke_markdown.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
 
 import '../benchmark/markdown_stream_replay.dart' as replay;
 

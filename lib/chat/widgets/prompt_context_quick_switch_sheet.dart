@@ -1,4 +1,3 @@
-import 'package:kevera_next/ui_kit/ui_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
@@ -7,6 +6,7 @@ import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 /// Lightweight runtime bottom sheet for switching conversation Character, Persona, or PromptPreset in 1 tap.
 class PromptContextQuickSwitchSheet extends StatefulWidget {

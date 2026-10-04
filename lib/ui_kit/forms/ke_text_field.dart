@@ -1,8 +1,7 @@
-import '../menus/ke_selection_toolbar.dart';
-
 import 'package:flutter/material.dart';
 
 import '../../theme/tokens/ke_tokens.dart';
+import '../menus/ke_selection_toolbar.dart';
 
 /// A fixed label and a softly filled editor. Flutter still owns editing, IME,
 /// selection, focus and the controller's lifetime.

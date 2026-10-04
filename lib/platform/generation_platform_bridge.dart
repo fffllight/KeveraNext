@@ -1,10 +1,9 @@
-import 'package:kevera_next/logging/application_log_capture.dart';
-
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:kevera_next/chat/generation_presentation.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 
 typedef GenerationCancelHandler = void Function(String generationId);
 

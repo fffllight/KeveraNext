@@ -1,24 +1,21 @@
-import 'package:kevera_next/platform/display_activity.dart';
-import 'package:kevera_next/ui_kit/ui_kit.dart';
-
 import 'dart:async';
-
-import 'package:kevera_next/logging/application_log_capture.dart';
-import 'package:kevera_next/platform/document_platform_bridge.dart';
-
-import 'package:kevera_next/chat/chat_generation_monitor.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:kevera_next/chat/chat_generation_monitor.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/moments/moment_job_monitor.dart';
 import 'package:kevera_next/platform/app_locale_platform_bridge.dart';
+import 'package:kevera_next/platform/display_activity.dart';
+import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 class KeveraApp extends StatefulWidget {
   const KeveraApp({

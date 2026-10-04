@@ -1,6 +1,3 @@
-import 'package:kevera_next/theme/kevera_theme.dart';
-import 'package:kevera_next/ui_kit/ui_kit.dart';
-
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
@@ -13,6 +10,8 @@ import 'package:kevera_next/settings/provider_profile_edit_page.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/providers.dart';
+import 'package:kevera_next/theme/kevera_theme.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 const supplier = SupplierView(
   id: 'provider',

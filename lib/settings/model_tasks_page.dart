@@ -1,13 +1,13 @@
-import 'package:kevera_next/settings/settings_icon.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:kevera_next/src/rust/error.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/settings/settings_icon.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
+import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class ModelTasksPage extends StatefulWidget {
   const ModelTasksPage({

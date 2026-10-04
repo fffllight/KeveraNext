@@ -1,10 +1,10 @@
-import 'package:kevera_next/settings/settings_icon.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/external_link_platform_bridge.dart';
+import 'package:kevera_next/settings/settings_icon.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});

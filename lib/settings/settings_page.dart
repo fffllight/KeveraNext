@@ -1,14 +1,11 @@
-import 'package:kevera_next/logging/application_log_capture.dart';
-import 'package:kevera_next/settings/settings_icon.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/backup_restore_dialogs.dart';
-import 'package:kevera_next/logging/log_viewer_page.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
+import 'package:kevera_next/logging/log_viewer_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/settings/about_page.dart';
@@ -18,9 +15,11 @@ import 'package:kevera_next/settings/mcp_servers_page.dart';
 import 'package:kevera_next/settings/model_tasks_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
+import 'package:kevera_next/settings/settings_icon.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({

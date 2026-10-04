@@ -1,8 +1,7 @@
 import 'dart:io';
 
-import 'package:kevera_next/logging/application_log_capture.dart';
-
 import 'package:flutter/services.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 
 class DocumentPlatformBridge {
   DocumentPlatformBridge({MethodChannel? channel})

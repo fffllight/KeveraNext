@@ -1,10 +1,10 @@
-import 'package:kevera_next/settings/settings_icon.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
+import 'package:kevera_next/settings/settings_icon.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class DisplaySettingsPage extends StatefulWidget {
   const DisplaySettingsPage({super.key, required this.controller});

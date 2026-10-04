@@ -1,10 +1,9 @@
-import 'package:kevera_next/logging/application_log_capture.dart';
-
 import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 
 const _shaderAsset = 'assets/shaders/kevera_liquid_glass.frag';
 

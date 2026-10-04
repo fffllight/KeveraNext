@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:markdown/markdown.dart' as md;
 import 'package:kevera_next/tavern/message_html.dart';
+import 'package:markdown/markdown.dart' as md;
 
 /// The scan this file replaced: every line rescans the whole accumulated
 /// source. Used only to prove the incremental scanner keeps its semantics.

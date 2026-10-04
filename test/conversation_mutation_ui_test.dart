@@ -1,27 +1,22 @@
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
-import 'package:kevera_next/ui_kit/ui_kit.dart';
-import 'package:kevera_next/chat/chat_timeline.dart';
-
 import 'dart:async';
-
-import 'package:kevera_next/chat/chat_generation_monitor.dart';
-
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevera_next/platform/generation_platform_bridge.dart';
+import 'package:kevera_next/chat/chat_generation_monitor.dart';
 import 'package:kevera_next/chat/chat_page.dart';
-
-import 'helpers/message_bubble_for_testing.dart';
-
+import 'package:kevera_next/chat/chat_timeline.dart';
+import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
+import 'package:kevera_next/ui_kit/ui_kit.dart';
 
+import 'helpers/message_bubble_for_testing.dart';
 import 'toast_test_support.dart';
 
 void main() {

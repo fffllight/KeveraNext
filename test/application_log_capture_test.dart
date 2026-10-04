@@ -2,11 +2,11 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'package:kevera_next/logging/logging_rust_handler.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/app/kevera_app.dart';
 import 'package:kevera_next/logging/application_log_capture.dart';
+import 'package:kevera_next/logging/logging_rust_handler.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/logging.dart';
 import 'package:kevera_next/src/rust/error.dart';
