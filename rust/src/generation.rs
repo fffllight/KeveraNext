@@ -1402,12 +1402,8 @@ impl CoreInner {
                 Some(&trigger_text),
                 control_instruction,
             )?;
-            let tokens = candidate
-                .messages
-                .iter()
-                .map(crate::prompt::estimator::estimate_canonical_message_tokens)
-                .sum::<u64>()
-                .saturating_add(tool_tokens);
+            let tokens =
+                crate::prompt::budget::assembly_tokens(&candidate).saturating_add(tool_tokens);
             if budget.is_none_or(|spec| {
                 tokens.saturating_add(spec.response_reserve_tokens) <= spec.context_window_tokens
             }) {
@@ -1418,6 +1414,13 @@ impl CoreInner {
             configuration.context_summary = None;
         }
 
+        let turn = crate::prompt::budget::PromptTurn {
+            current_user_input,
+            current_user_message_id,
+            mandatory_history_message_id,
+            trigger_text: &trigger_text,
+            control_instruction,
+        };
         match budget {
             None => Ok(PromptAssembler::assemble(
                 &configuration,
@@ -1426,191 +1429,15 @@ impl CoreInner {
                 Some(&trigger_text),
                 control_instruction,
             )?),
-            Some(spec) => {
-                let (mandatory_tokens, history_messages, current_turn_msg) =
-                    calculate_mandatory_and_split_history(
-                        &configuration,
-                        projected.messages,
-                        current_user_input,
-                        current_user_message_id,
-                        mandatory_history_message_id,
-                        &trigger_text,
-                        control_instruction,
-                    )?;
-                let total_needed = spec
-                    .response_reserve_tokens
-                    .saturating_add(mandatory_tokens)
-                    .saturating_add(tool_tokens);
-                if spec.context_window_tokens < total_needed {
-                    return Err(CoreError::prompt_budget_exceeded(format!(
-                        "Context window {} < mandatory {} + tools {} + reserve {}",
-                        spec.context_window_tokens,
-                        mandatory_tokens,
-                        tool_tokens,
-                        spec.response_reserve_tokens
-                    )));
-                }
-                let remaining = spec.context_window_tokens - total_needed;
-                let budgeted = crate::prompt::budget::select_history_within_budget(
-                    &history_messages,
-                    remaining,
-                );
-                let crate::prompt::budget::BudgetedHistory {
-                    mut kept,
-                    mut dropped_message_count,
-                    mut dropped_estimated_tokens,
-                } = budgeted;
-                let mut assembly = loop {
-                    let mut final_messages = kept.clone();
-                    if let Some(current_msg) = &current_turn_msg {
-                        final_messages.push(current_msg.clone());
-                    }
-                    let candidate = PromptAssembler::assemble(
-                        &configuration,
-                        crate::context_projection::ProjectedConversation {
-                            messages: final_messages,
-                        },
-                        current_user_input,
-                        Some(&trigger_text),
-                        control_instruction,
-                    )?;
-                    let candidate_tokens = candidate
-                        .messages
-                        .iter()
-                        .map(crate::prompt::estimator::estimate_canonical_message_tokens)
-                        .sum::<u64>()
-                        .saturating_add(tool_tokens);
-                    if candidate_tokens.saturating_add(spec.response_reserve_tokens)
-                        <= spec.context_window_tokens
-                    {
-                        break candidate;
-                    }
-                    if kept.is_empty() {
-                        return Err(CoreError::prompt_budget_exceeded(format!(
-                            "Assembled prompt {candidate_tokens} + reserve {} exceeds context window {}",
-                            spec.response_reserve_tokens, spec.context_window_tokens
-                        )));
-                    }
-                    let removed = kept.remove(0);
-                    dropped_message_count += 1;
-                    dropped_estimated_tokens = dropped_estimated_tokens.saturating_add(
-                        crate::prompt::estimator::estimate_canonical_message_tokens(&removed),
-                    );
-                };
-                if dropped_message_count > 0 {
-                    // Surface the truncation boundary in the inspection list:
-                    // right before the oldest kept history entry (or, when all
-                    // history was dropped, before the current user input).
-                    let entry = PromptInspectionEntry {
-                        role: crate::provider::CanonicalMessageRole::System,
-                        source: crate::prompt::PromptSource::HistoryTruncation {
-                            dropped_message_count: dropped_message_count as u32,
-                            dropped_estimated_tokens,
-                        },
-                        content: String::new(),
-                    };
-                    let insert_at = assembly
-                        .inspection
-                        .iter()
-                        .position(|candidate| {
-                            matches!(
-                                candidate.source,
-                                crate::prompt::PromptSource::Conversation { .. }
-                            )
-                        })
-                        .or_else(|| {
-                            assembly.inspection.iter().position(|candidate| {
-                                matches!(candidate.source, crate::prompt::PromptSource::CurrentUser)
-                            })
-                        })
-                        .unwrap_or(assembly.inspection.len());
-                    assembly.inspection.insert(insert_at, entry);
-                    if summary_enabled {
-                        assembly.inspection.insert(
-                            insert_at,
-                            PromptInspectionEntry {
-                                role: crate::provider::CanonicalMessageRole::System,
-                                source: crate::prompt::PromptSource::ContextSummaryPending,
-                                content: String::new(),
-                            },
-                        );
-                    }
-                }
-                Ok(assembly)
-            }
+            Some(spec) => spec.fit(
+                &configuration,
+                projected,
+                &turn,
+                tool_tokens,
+                summary_enabled,
+            ),
         }
     }
-}
-
-fn calculate_mandatory_and_split_history(
-    configuration: &crate::prompt::PromptConfiguration,
-    messages: Vec<crate::provider::CanonicalMessage>,
-    current_user_input: &str,
-    current_user_message_id: Option<&str>,
-    mandatory_history_message_id: Option<&str>,
-    trigger_text: &str,
-    control_instruction: Option<&str>,
-) -> Result<
-    (
-        u64,
-        Vec<crate::provider::CanonicalMessage>,
-        Option<crate::provider::CanonicalMessage>,
-    ),
-    CoreError,
-> {
-    let (history, current_msg) = if let Some(target_id) = mandatory_history_message_id {
-        let mut history = messages;
-        let current_msg = history
-            .iter()
-            .position(|message| message.source_message_id.as_deref() == Some(target_id))
-            .map(|position| history.remove(position));
-        (history, current_msg)
-    } else if !current_user_input.trim().is_empty() {
-        (messages, None)
-    } else {
-        let mut history = messages;
-        let current_msg = if let Some(target_id) = current_user_message_id {
-            if let Some(pos) = history
-                .iter()
-                .position(|m| m.source_message_id.as_deref() == Some(target_id))
-            {
-                Some(history.remove(pos))
-            } else if history.last().map(|m| m.role)
-                == Some(crate::provider::CanonicalMessageRole::User)
-            {
-                history.pop()
-            } else {
-                None
-            }
-        } else if history.last().map(|m| m.role)
-            == Some(crate::provider::CanonicalMessageRole::User)
-        {
-            history.pop()
-        } else {
-            None
-        };
-        (history, current_msg)
-    };
-
-    // Assemble the exact mandatory prompt instead of maintaining a second,
-    // approximate copy of layout, trigger, label, and placement semantics.
-    let mandatory_projection = crate::context_projection::ProjectedConversation {
-        messages: current_msg.iter().cloned().collect(),
-    };
-    let mandatory_assembly = PromptAssembler::assemble(
-        configuration,
-        mandatory_projection,
-        current_user_input,
-        Some(trigger_text),
-        control_instruction,
-    )?;
-    let mandatory = mandatory_assembly
-        .messages
-        .iter()
-        .map(crate::prompt::estimator::estimate_canonical_message_tokens)
-        .sum();
-
-    Ok((mandatory, history, current_msg))
 }
 
 impl CoreInner {

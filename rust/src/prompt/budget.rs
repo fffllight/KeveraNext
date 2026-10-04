@@ -1,7 +1,45 @@
-use crate::{
-    error::CoreError, prompt::estimator::estimate_canonical_message_tokens,
-    provider::CanonicalMessage,
+use super::{
+    PromptAssembler, PromptAssembly, PromptConfiguration, PromptInspectionEntry, PromptSource,
 };
+use crate::{
+    context_projection::ProjectedConversation,
+    error::CoreError,
+    prompt::estimator::estimate_canonical_message_tokens,
+    provider::{CanonicalMessage, CanonicalMessageRole},
+};
+
+/// The turn-specific inputs that stay fixed while history is trimmed.
+pub(crate) struct PromptTurn<'a> {
+    pub current_user_input: &'a str,
+    pub current_user_message_id: Option<&'a str>,
+    pub mandatory_history_message_id: Option<&'a str>,
+    pub trigger_text: &'a str,
+    pub control_instruction: Option<&'a str>,
+}
+
+impl PromptTurn<'_> {
+    fn assemble(
+        &self,
+        configuration: &PromptConfiguration,
+        messages: Vec<CanonicalMessage>,
+    ) -> Result<PromptAssembly, CoreError> {
+        PromptAssembler::assemble(
+            configuration,
+            ProjectedConversation { messages },
+            self.current_user_input,
+            Some(self.trigger_text),
+            self.control_instruction,
+        )
+    }
+}
+
+pub(crate) fn assembly_tokens(assembly: &PromptAssembly) -> u64 {
+    assembly
+        .messages
+        .iter()
+        .map(estimate_canonical_message_tokens)
+        .sum()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PromptBudgetSpec {
@@ -51,6 +89,134 @@ impl PromptBudgetSpec {
         }
         Ok(())
     }
+
+    /// Assembles the prompt with as much recent history as fits, dropping the
+    /// oldest messages first. The current turn is never dropped.
+    pub(crate) fn fit(
+        &self,
+        configuration: &PromptConfiguration,
+        projected: ProjectedConversation,
+        turn: &PromptTurn<'_>,
+        tool_tokens: u64,
+        summary_pending: bool,
+    ) -> Result<PromptAssembly, CoreError> {
+        let (mandatory_tokens, history_messages, current_turn_msg) =
+            split_mandatory_turn(configuration, projected.messages, turn)?;
+        let total_needed = self
+            .response_reserve_tokens
+            .saturating_add(mandatory_tokens)
+            .saturating_add(tool_tokens);
+        if self.context_window_tokens < total_needed {
+            return Err(CoreError::prompt_budget_exceeded(format!(
+                "Context window {} < mandatory {} + tools {} + reserve {}",
+                self.context_window_tokens,
+                mandatory_tokens,
+                tool_tokens,
+                self.response_reserve_tokens
+            )));
+        }
+        let remaining = self.context_window_tokens - total_needed;
+        let BudgetedHistory {
+            mut kept,
+            mut dropped_message_count,
+            mut dropped_estimated_tokens,
+        } = select_history_within_budget(&history_messages, remaining);
+        let mut assembly = loop {
+            let mut final_messages = kept.clone();
+            if let Some(current_msg) = &current_turn_msg {
+                final_messages.push(current_msg.clone());
+            }
+            let candidate = turn.assemble(configuration, final_messages)?;
+            let candidate_tokens = assembly_tokens(&candidate).saturating_add(tool_tokens);
+            if candidate_tokens.saturating_add(self.response_reserve_tokens)
+                <= self.context_window_tokens
+            {
+                break candidate;
+            }
+            if kept.is_empty() {
+                return Err(CoreError::prompt_budget_exceeded(format!(
+                    "Assembled prompt {candidate_tokens} + reserve {} exceeds context window {}",
+                    self.response_reserve_tokens, self.context_window_tokens
+                )));
+            }
+            let removed = kept.remove(0);
+            dropped_message_count += 1;
+            dropped_estimated_tokens = dropped_estimated_tokens
+                .saturating_add(estimate_canonical_message_tokens(&removed));
+        };
+        if dropped_message_count > 0 {
+            // Surface the truncation boundary in the inspection list:
+            // right before the oldest kept history entry (or, when all
+            // history was dropped, before the current user input).
+            let entry = PromptInspectionEntry {
+                role: CanonicalMessageRole::System,
+                source: PromptSource::HistoryTruncation {
+                    dropped_message_count: dropped_message_count as u32,
+                    dropped_estimated_tokens,
+                },
+                content: String::new(),
+            };
+            let insert_at = assembly
+                .inspection
+                .iter()
+                .position(|candidate| matches!(candidate.source, PromptSource::Conversation { .. }))
+                .or_else(|| {
+                    assembly
+                        .inspection
+                        .iter()
+                        .position(|candidate| matches!(candidate.source, PromptSource::CurrentUser))
+                })
+                .unwrap_or(assembly.inspection.len());
+            assembly.inspection.insert(insert_at, entry);
+            if summary_pending {
+                assembly.inspection.insert(
+                    insert_at,
+                    PromptInspectionEntry {
+                        role: CanonicalMessageRole::System,
+                        source: PromptSource::ContextSummaryPending,
+                        content: String::new(),
+                    },
+                );
+            }
+        }
+        Ok(assembly)
+    }
+}
+
+/// Splits off the message that belongs to the current turn, which the budget
+/// must always keep, and returns the tokens of the prompt assembled with only it.
+pub(crate) fn split_mandatory_turn(
+    configuration: &PromptConfiguration,
+    mut history: Vec<CanonicalMessage>,
+    turn: &PromptTurn<'_>,
+) -> Result<(u64, Vec<CanonicalMessage>, Option<CanonicalMessage>), CoreError> {
+    let take_id = |history: &mut Vec<CanonicalMessage>, target_id: &str| {
+        history
+            .iter()
+            .position(|message| message.source_message_id.as_deref() == Some(target_id))
+            .map(|position| history.remove(position))
+    };
+    let take_trailing_user = |history: &mut Vec<CanonicalMessage>| {
+        if history.last().map(|m| m.role) == Some(CanonicalMessageRole::User) {
+            history.pop()
+        } else {
+            None
+        }
+    };
+    let current_msg = if let Some(target_id) = turn.mandatory_history_message_id {
+        take_id(&mut history, target_id)
+    } else if !turn.current_user_input.trim().is_empty() {
+        None
+    } else if let Some(target_id) = turn.current_user_message_id {
+        take_id(&mut history, target_id).or_else(|| take_trailing_user(&mut history))
+    } else {
+        take_trailing_user(&mut history)
+    };
+    // Assemble the exact mandatory prompt instead of maintaining a second,
+    // approximate copy of layout, trigger, label, and placement semantics.
+    let mandatory =
+        assembly_tokens(&turn.assemble(configuration, current_msg.iter().cloned().collect())?);
+    Ok((mandatory, history, current_msg))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,5 +348,100 @@ mod tests {
             response_reserve_tokens: 1024,
         };
         assert!(spec_valid.validate().is_ok());
+    }
+
+    #[test]
+    fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
+        let mut configuration = crate::prompt::PromptConfiguration::default();
+        configuration
+            .custom_modules
+            .push(crate::prompt::CustomPromptModule {
+                interop: None,
+                id: "weather".to_owned(),
+                name: "Weather".to_owned(),
+                content: "x".repeat(4000),
+                enabled: true,
+                order: 0,
+                role: crate::prompt::PromptModuleRole::System,
+                placement: crate::prompt::PromptModulePlacement::Relative,
+                injection_depth: 0,
+                triggers: vec!["rain".to_owned()],
+            });
+        let current = crate::provider::CanonicalMessage {
+            name: None,
+            source_message_id: Some("user-current".to_owned()),
+            role: crate::provider::CanonicalMessageRole::User,
+            parts: vec![crate::provider::CanonicalMessagePart::Text(
+                "clear sky".to_owned(),
+            )],
+        };
+
+        let (mandatory, history, current) = split_mandatory_turn(
+            &configuration,
+            vec![current],
+            &PromptTurn {
+                current_user_input: "",
+                current_user_message_id: Some("user-current"),
+                mandatory_history_message_id: None,
+                trigger_text: "clear sky",
+                control_instruction: None,
+            },
+        )
+        .unwrap();
+        assert!(history.is_empty());
+        let exact = PromptAssembler::assemble(
+            &configuration,
+            crate::context_projection::ProjectedConversation {
+                messages: vec![current.unwrap()],
+            },
+            "",
+            None,
+            None,
+        )
+        .unwrap()
+        .messages
+        .iter()
+        .map(crate::prompt::estimator::estimate_canonical_message_tokens)
+        .sum::<u64>();
+
+        assert_eq!(mandatory, exact);
+        assert!(mandatory < 100);
+    }
+
+    #[test]
+    fn continue_budget_keeps_the_target_assistant_as_mandatory_context() {
+        let configuration = crate::prompt::PromptConfiguration::default();
+        let old = crate::provider::CanonicalMessage {
+            name: None,
+            source_message_id: Some("old-user".to_owned()),
+            role: crate::provider::CanonicalMessageRole::User,
+            parts: vec![crate::provider::CanonicalMessagePart::Text(
+                "old history".repeat(200),
+            )],
+        };
+        let target = crate::provider::CanonicalMessage {
+            name: None,
+            source_message_id: Some("assistant-target".to_owned()),
+            role: crate::provider::CanonicalMessageRole::Assistant,
+            parts: vec![crate::provider::CanonicalMessagePart::Text(
+                "unfinished reply".to_owned(),
+            )],
+        };
+
+        let (_, history, mandatory) = split_mandatory_turn(
+            &configuration,
+            vec![old.clone(), target.clone()],
+            &PromptTurn {
+                current_user_input: "",
+                current_user_message_id: None,
+                mandatory_history_message_id: Some("assistant-target"),
+                trigger_text: "old history",
+                control_instruction: Some("Continue."),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(history, vec![old]);
+        assert_eq!(mandatory, Some(target));
     }
 }

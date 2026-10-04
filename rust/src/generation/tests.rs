@@ -5673,14 +5673,16 @@ async fn prompt_budget_configuration_and_truncation_in_generation() {
     let projected =
         ContextProjection::project(core.storage.load_messages(&conversation_id).unwrap(), None)
             .unwrap();
-    let (mandatory, _, _) = calculate_mandatory_and_split_history(
+    let (mandatory, _, _) = crate::prompt::budget::split_mandatory_turn(
         &configuration,
         projected.messages,
-        "",
-        None,
-        None,
-        "",
-        None,
+        &crate::prompt::budget::PromptTurn {
+            current_user_input: "",
+            current_user_message_id: None,
+            mandatory_history_message_id: None,
+            trigger_text: "",
+            control_instruction: None,
+        },
     )
     .unwrap();
 
@@ -5765,97 +5767,6 @@ async fn prompt_budget_configuration_and_truncation_in_generation() {
             crate::prompt::PromptSource::HistoryTruncation { .. }
         )
     }));
-}
-
-#[test]
-fn mandatory_budget_uses_the_exact_triggered_prompt_projection() {
-    let mut configuration = crate::prompt::PromptConfiguration::default();
-    configuration
-        .custom_modules
-        .push(crate::prompt::CustomPromptModule {
-            interop: None,
-            id: "weather".to_owned(),
-            name: "Weather".to_owned(),
-            content: "x".repeat(4000),
-            enabled: true,
-            order: 0,
-            role: crate::prompt::PromptModuleRole::System,
-            placement: crate::prompt::PromptModulePlacement::Relative,
-            injection_depth: 0,
-            triggers: vec!["rain".to_owned()],
-        });
-    let current = crate::provider::CanonicalMessage {
-        name: None,
-        source_message_id: Some("user-current".to_owned()),
-        role: crate::provider::CanonicalMessageRole::User,
-        parts: vec![crate::provider::CanonicalMessagePart::Text(
-            "clear sky".to_owned(),
-        )],
-    };
-
-    let (mandatory, history, current) = calculate_mandatory_and_split_history(
-        &configuration,
-        vec![current],
-        "",
-        Some("user-current"),
-        None,
-        "clear sky",
-        None,
-    )
-    .unwrap();
-    assert!(history.is_empty());
-    let exact = PromptAssembler::assemble(
-        &configuration,
-        crate::context_projection::ProjectedConversation {
-            messages: vec![current.unwrap()],
-        },
-        "",
-        None,
-        None,
-    )
-    .unwrap()
-    .messages
-    .iter()
-    .map(crate::prompt::estimator::estimate_canonical_message_tokens)
-    .sum::<u64>();
-
-    assert_eq!(mandatory, exact);
-    assert!(mandatory < 100);
-}
-
-#[test]
-fn continue_budget_keeps_the_target_assistant_as_mandatory_context() {
-    let configuration = crate::prompt::PromptConfiguration::default();
-    let old = crate::provider::CanonicalMessage {
-        name: None,
-        source_message_id: Some("old-user".to_owned()),
-        role: crate::provider::CanonicalMessageRole::User,
-        parts: vec![crate::provider::CanonicalMessagePart::Text(
-            "old history".repeat(200),
-        )],
-    };
-    let target = crate::provider::CanonicalMessage {
-        name: None,
-        source_message_id: Some("assistant-target".to_owned()),
-        role: crate::provider::CanonicalMessageRole::Assistant,
-        parts: vec![crate::provider::CanonicalMessagePart::Text(
-            "unfinished reply".to_owned(),
-        )],
-    };
-
-    let (_, history, mandatory) = calculate_mandatory_and_split_history(
-        &configuration,
-        vec![old.clone(), target.clone()],
-        "",
-        None,
-        Some("assistant-target"),
-        "old history",
-        Some(CONTINUE_INSTRUCTION),
-    )
-    .unwrap();
-
-    assert_eq!(history, vec![old]);
-    assert_eq!(mandatory, Some(target));
 }
 
 #[tokio::test]
