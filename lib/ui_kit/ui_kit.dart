@@ -21,5 +21,6 @@ export 'forms/ke_text_field.dart';
 export 'menus/ke_menu_button.dart';
 export 'menus/ke_selection_toolbar.dart';
 export 'navigation/ke_app_bar.dart';
+export 'navigation/ke_large_title_header.dart';
 export 'overlays/ke_dialog.dart';
 export 'overlays/ke_sheet.dart';

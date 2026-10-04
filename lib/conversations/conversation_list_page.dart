@@ -226,15 +226,24 @@ class _ConversationListPageState extends State<ConversationListPage> {
       body: CustomScrollView(
         key: const PageStorageKey('chats-scroll'),
         slivers: [
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: _ChatsHeader(
-              topInset: media.viewPadding.top,
-              textScaler: media.textScaler,
-              count: !_loading && _error == null ? _summaries.length : null,
-              onSearch: _openSearch,
-              onCreate: _createNewChat,
-            ),
+          KeLargeTitleHeader(
+            title: context.l10n.chats,
+            // Empty while loading so the header height doesn't jump.
+            subtitle: !_loading && _error == null
+                ? context.l10n.conversationCount(_summaries.length)
+                : '',
+            actions: [
+              KeLargeTitleAction(
+                icon: Icons.search,
+                tooltip: context.l10n.searchConversations,
+                onPressed: _openSearch,
+              ),
+              KeLargeTitleAction(
+                icon: Icons.add,
+                tooltip: context.l10n.newChat,
+                onPressed: _createNewChat,
+              ),
+            ],
           ),
           if (_loading || _error != null || _summaries.isEmpty)
             SliverFillRemaining(
@@ -331,126 +340,4 @@ class _ConversationListPageState extends State<ConversationListPage> {
       ],
     );
   }
-}
-
-class _ChatsHeader extends SliverPersistentHeaderDelegate {
-  _ChatsHeader({
-    required this.topInset,
-    required this.textScaler,
-    required this.count,
-    required this.onSearch,
-    required this.onCreate,
-  });
-
-  final double topInset;
-  final TextScaler textScaler;
-  final int? count;
-  final VoidCallback onSearch;
-  final VoidCallback onCreate;
-
-  @override
-  double get minExtent =>
-      topInset + math.max(64, textScaler.scale(18) * 1.3 + 16);
-
-  @override
-  double get maxExtent =>
-      minExtent + textScaler.scale(31) * 1.2 + textScaler.scale(11) * 1.3;
-
-  @override
-  Widget build(
-    BuildContext context,
-    double shrinkOffset,
-    bool overlapsContent,
-  ) {
-    final tokens = context.keTokens;
-    final progress = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
-    return ColoredBox(
-      color: tokens.colors.page,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, topInset + 8, 16, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.l10n.chats,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.typography.title.copyWith(
-                      fontSize: 31 - 13 * progress,
-                      height: 1.2,
-                      fontWeight: FontWeight.w700,
-                      color: tokens.colors.textPrimary,
-                    ),
-                  ),
-                  if (count != null)
-                    ClipRect(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        heightFactor: 1 - progress,
-                        child: Opacity(
-                          opacity: 1 - progress,
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 7),
-                            child: Text(
-                              context.l10n.conversationCount(count!),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: tokens.typography.caption.copyWith(
-                                fontSize: 11,
-                                height: 1.3,
-                                color: tokens.colors.textTertiary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            _action(
-              context,
-              Icons.search,
-              context.l10n.searchConversations,
-              onSearch,
-            ),
-            const SizedBox(width: 8),
-            _action(context, Icons.add, context.l10n.newChat, onCreate),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _action(
-    BuildContext context,
-    IconData icon,
-    String label,
-    VoidCallback onPressed,
-  ) {
-    return KeSurface(
-      role: KeSurfaceRole.shortInteractionControls,
-      borderRadius: BorderRadius.circular(24),
-      child: KeIconButton(
-        tooltip: label,
-        onPressed: onPressed,
-        extent: 48,
-        icon: icon,
-        size: 20,
-      ),
-    );
-  }
-
-  @override
-  bool shouldRebuild(covariant _ChatsHeader oldDelegate) =>
-      topInset != oldDelegate.topInset ||
-      textScaler != oldDelegate.textScaler ||
-      count != oldDelegate.count ||
-      onSearch != oldDelegate.onSearch ||
-      onCreate != oldDelegate.onCreate;
 }

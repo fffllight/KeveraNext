@@ -479,177 +479,209 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
     final isCharactersTab = widget.initialTab == 0;
     final isSecondaryPage = Navigator.of(context).canPop();
 
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: KeAppBar(
-        title:
-            widget.title ??
-            switch (widget.initialTab) {
-              0 => context.l10n.characters,
-              1 => context.l10n.personas,
-              _ => context.l10n.promptPresets,
-            },
-        automaticallyImplyLeading: isSecondaryPage,
-        actions: [
-          KeIconButton(
-            icon: Icons.add,
-            tooltip: switch (widget.initialTab) {
-              0 => context.l10n.addCharacter,
-              1 => context.l10n.addPersona,
-              _ => context.l10n.addPreset,
-            },
-            onPressed: switch (widget.initialTab) {
-              0 => _createCharacter,
-              1 => _createPersona,
-              _ => _createPreset,
-            },
-          ),
-          if (isCharactersTab || widget.initialTab == 2)
-            KeMenuButton<String>(
-              key: const ValueKey('rp_library_overflow_menu'),
-              icon: const Icon(Icons.more_vert),
-              onSelected: (value) {
-                if (value == 'import_card') {
-                  _importCharacterCard();
-                } else if (value == 'import_preset') {
-                  _importPreset();
-                }
-              },
-              itemBuilder: (context) => [
-                KeMenuItem(
-                  value: isCharactersTab ? 'import_card' : 'import_preset',
-                  child: Text(
-                    isCharactersTab
-                        ? context.l10n.importCharacterCard
-                        : context.l10n.interopImportPreset,
-                  ),
-                ),
-              ],
-            ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: _loading
-          ? const Center(child: KeActivityIndicator())
-          : switch (widget.initialTab) {
-              0 => _buildCharactersList(tokens),
-              1 => _buildPersonasList(tokens),
-              _ => _buildPresetsList(tokens),
-            },
-      floatingActionButton: null,
+    final title =
+        widget.title ??
+        switch (widget.initialTab) {
+          0 => context.l10n.characters,
+          1 => context.l10n.personas,
+          _ => context.l10n.promptPresets,
+        };
+    final addButton = KeIconButton(
+      icon: Icons.add,
+      tooltip: switch (widget.initialTab) {
+        0 => context.l10n.addCharacter,
+        1 => context.l10n.addPersona,
+        _ => context.l10n.addPreset,
+      },
+      onPressed: switch (widget.initialTab) {
+        0 => _createCharacter,
+        1 => _createPersona,
+        _ => _createPreset,
+      },
     );
-  }
-
-  Widget _buildCharactersList(KeTokens tokens) {
-    if (_characters.isEmpty) {
-      return Center(
-        child: Text(
-          context.l10n.noCharactersInLibrary,
-          textAlign: TextAlign.center,
-        ),
-      );
-    }
-    final topPadding =
-        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
+    final overflowMenu = isCharactersTab || widget.initialTab == 2
+        ? KeMenuButton<String>(
+            key: const ValueKey('rp_library_overflow_menu'),
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) {
+              if (value == 'import_card') {
+                _importCharacterCard();
+              } else if (value == 'import_preset') {
+                _importPreset();
+              }
+            },
+            itemBuilder: (context) => [
+              KeMenuItem(
+                value: isCharactersTab ? 'import_card' : 'import_preset',
+                child: Text(
+                  isCharactersTab
+                      ? context.l10n.importCharacterCard
+                      : context.l10n.interopImportPreset,
+                ),
+              ),
+            ],
+          )
+        : null;
     final bottomPadding =
-        (Navigator.of(context).canPop()
+        (isSecondaryPage
             ? MediaQuery.viewPaddingOf(context).bottom
             : tokens.sizes.tabHeight) +
         36;
-    return ListView.separated(
-      padding: EdgeInsets.fromLTRB(
-        tokens.spacing.md,
-        topPadding,
-        tokens.spacing.md,
-        bottomPadding,
-      ),
-      itemCount: _characters.length,
-      separatorBuilder: (context, index) => SizedBox(height: tokens.spacing.sm),
-      itemBuilder: (context, index) {
-        final character = _characters[index];
-        return KePressable(
-          onPressed: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => CharacterHomePage(
-                  character: character,
-                  core: widget.core,
-                  credentialStore: widget.credentialStore,
-                  documentBridge: widget.documentBridge,
-                  onCharacterChanged: _loadAll,
-                ),
+
+    return Scaffold(
+      extendBodyBehindAppBar: isSecondaryPage,
+      appBar: isSecondaryPage
+          ? KeAppBar(
+              title: title,
+              actions: [addButton, ?overflowMenu, const SizedBox(width: 8)],
+            )
+          : null,
+      body: CustomScrollView(
+        slivers: [
+          if (isSecondaryPage)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height:
+                    MediaQuery.viewPaddingOf(context).top +
+                    tokens.sizes.navHeight +
+                    12,
               ),
-            );
-          },
-          child: Padding(
-            padding: EdgeInsets.all(tokens.spacing.sm),
-            child: Row(
-              children: [
-                CharacterAvatar(
-                  core: widget.core,
-                  assetId: character.cardImageAssetId,
-                  name: character.name,
-                  size: 44,
-                ),
-                SizedBox(width: tokens.spacing.md),
-                Expanded(
-                  child: Text(
-                    character.name,
-                    style: tokens.typography.headline.copyWith(
-                      color: tokens.colors.textPrimary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                KeMenuButton<String>(
-                  key: ValueKey('character_popup_${character.id}'),
-                  icon: Icon(
-                    Icons.more_vert,
-                    color: tokens.colors.textTertiary,
-                  ),
-                  onSelected: (value) {
-                    switch (value) {
-                      case 'edit':
-                        _editCharacter(character);
-                      case 'duplicate':
-                        _duplicateCharacter(character);
-                      case 'export':
-                        _exportCharacterCard(character);
-                      case 'delete':
-                        _deleteCharacter(character);
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    KeMenuItem(value: 'edit', child: Text(context.l10n.edit)),
-                    KeMenuItem(
-                      value: 'duplicate',
-                      child: Text(context.l10n.duplicate),
-                    ),
-                    KeMenuItem(
-                      value: 'export',
-                      child: Text(context.l10n.exportCard),
-                    ),
-                    KeMenuItem(
-                      value: 'delete',
-                      child: Text(context.l10n.delete),
-                    ),
-                  ],
-                ),
+            )
+          else
+            KeLargeTitleHeader(
+              title: title,
+              actions: [
+                KeLargeTitleAction.custom(child: addButton),
+                if (overflowMenu != null)
+                  KeLargeTitleAction.custom(child: overflowMenu),
               ],
             ),
+          if (_loading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: KeActivityIndicator()),
+            )
+          else
+            SliverPadding(
+              padding: EdgeInsets.only(bottom: bottomPadding),
+              sliver: switch (widget.initialTab) {
+                0 => _buildCharactersList(tokens, isSecondaryPage),
+                1 => _buildPersonasList(tokens),
+                _ => _buildPresetsList(tokens),
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCharactersList(KeTokens tokens, bool isSecondaryPage) {
+    if (_characters.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Text(
+            context.l10n.noCharactersInLibrary,
+            textAlign: TextAlign.center,
           ),
-        );
-      },
+        ),
+      );
+    }
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(
+        tokens.spacing.md,
+        isSecondaryPage ? 0 : tokens.spacing.sm,
+        tokens.spacing.md,
+        0,
+      ),
+      sliver: SliverList.separated(
+        itemCount: _characters.length,
+        separatorBuilder: (context, index) =>
+            SizedBox(height: tokens.spacing.sm),
+        itemBuilder: (context, index) {
+          final character = _characters[index];
+          return KePressable(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CharacterHomePage(
+                    character: character,
+                    core: widget.core,
+                    credentialStore: widget.credentialStore,
+                    documentBridge: widget.documentBridge,
+                    onCharacterChanged: _loadAll,
+                  ),
+                ),
+              );
+            },
+            child: Padding(
+              padding: EdgeInsets.all(tokens.spacing.sm),
+              child: Row(
+                children: [
+                  CharacterAvatar(
+                    core: widget.core,
+                    assetId: character.cardImageAssetId,
+                    name: character.name,
+                    size: 44,
+                  ),
+                  SizedBox(width: tokens.spacing.md),
+                  Expanded(
+                    child: Text(
+                      character.name,
+                      style: tokens.typography.headline.copyWith(
+                        color: tokens.colors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  KeMenuButton<String>(
+                    key: ValueKey('character_popup_${character.id}'),
+                    icon: Icon(
+                      Icons.more_vert,
+                      color: tokens.colors.textTertiary,
+                    ),
+                    onSelected: (value) {
+                      switch (value) {
+                        case 'edit':
+                          _editCharacter(character);
+                        case 'duplicate':
+                          _duplicateCharacter(character);
+                        case 'export':
+                          _exportCharacterCard(character);
+                        case 'delete':
+                          _deleteCharacter(character);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      KeMenuItem(value: 'edit', child: Text(context.l10n.edit)),
+                      KeMenuItem(
+                        value: 'duplicate',
+                        child: Text(context.l10n.duplicate),
+                      ),
+                      KeMenuItem(
+                        value: 'export',
+                        child: Text(context.l10n.exportCard),
+                      ),
+                      KeMenuItem(
+                        value: 'delete',
+                        child: Text(context.l10n.delete),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
   Widget _buildPersonasList(KeTokens tokens) {
     if (_personas.isEmpty) {
-      return Padding(
-        padding: EdgeInsets.only(
-          top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
-        ),
+      return SliverFillRemaining(
+        hasScrollBody: false,
         child: KeEmptyState(
           icon: Icons.person_outline,
           title: context.l10n.noPersonasInLibrary,
@@ -657,15 +689,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         ),
       );
     }
-    final topPadding =
-        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
-    final bottomPadding =
-        (Navigator.of(context).canPop()
-            ? MediaQuery.viewPaddingOf(context).bottom
-            : tokens.sizes.tabHeight) +
-        36;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(0, topPadding, 0, bottomPadding),
+    return SliverList.list(
       children: [
         KeListGroup(
           header: context.l10n.personas,
@@ -728,10 +752,8 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
 
   Widget _buildPresetsList(KeTokens tokens) {
     if (_presets.isEmpty) {
-      return Padding(
-        padding: EdgeInsets.only(
-          top: MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight,
-        ),
+      return SliverFillRemaining(
+        hasScrollBody: false,
         child: KeEmptyState(
           icon: Icons.tune_outlined,
           title: context.l10n.noPromptPresetsInLibrary,
@@ -739,15 +761,7 @@ class _RpLibraryPageState extends State<RpLibraryPage> {
         ),
       );
     }
-    final topPadding =
-        MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12;
-    final bottomPadding =
-        (Navigator.of(context).canPop()
-            ? MediaQuery.viewPaddingOf(context).bottom
-            : tokens.sizes.tabHeight) +
-        36;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(0, topPadding, 0, bottomPadding),
+    return SliverList.list(
       children: [
         KeListGroup(
           header: context.l10n.promptPresets,

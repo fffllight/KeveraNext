@@ -94,203 +94,207 @@ class _SettingsPageState extends State<SettingsPage> {
     final l10n = context.l10n;
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: KeAppBar(title: l10n.settings, automaticallyImplyLeading: false),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          0,
-          MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12,
-          0,
-          tokens.sizes.tabHeight + 32,
-        ),
-        children: [
-          KeListGroup(
-            header: l10n.aiAndTools,
-            children: [
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.slidersHorizontal),
-                title: l10n.modelSettings,
-                subtitle: l10n.modelSettingsSubtitle,
-                onTap: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ModelTasksPage(
-                        core: widget.core,
-                        credentialStore: widget.credentialStore,
+      body: CustomScrollView(
+        slivers: [
+          KeLargeTitleHeader(title: l10n.settings),
+          SliverPadding(
+            padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 32),
+            sliver: SliverList.list(
+              children: [
+                KeListGroup(
+                  header: l10n.aiAndTools,
+                  children: [
+                    KeListRow(
+                      leading: const SettingsIcon(
+                        LucideIcons.slidersHorizontal,
                       ),
+                      title: l10n.modelSettings,
+                      subtitle: l10n.modelSettingsSubtitle,
+                      onTap: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ModelTasksPage(
+                              core: widget.core,
+                              credentialStore: widget.credentialStore,
+                            ),
+                          ),
+                        );
+                        if (mounted) _refreshSubtitles();
+                      },
                     ),
-                  );
-                  if (mounted) _refreshSubtitles();
-                },
-              ),
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.network),
-                title: l10n.modelProvider,
-                subtitle: _providerSubtitle ?? l10n.noProviderSelected,
-                onTap: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ProviderProfilesPage(
-                        core: widget.core,
-                        credentialStore: widget.credentialStore,
-                      ),
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.network),
+                      title: l10n.modelProvider,
+                      subtitle: _providerSubtitle ?? l10n.noProviderSelected,
+                      onTap: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ProviderProfilesPage(
+                              core: widget.core,
+                              credentialStore: widget.credentialStore,
+                            ),
+                          ),
+                        );
+                        if (mounted) _refreshSubtitles();
+                      },
                     ),
-                  );
-                  if (mounted) _refreshSubtitles();
-                },
-              ),
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.plug),
-                title: l10n.mcpTools,
-                subtitle: _connectedMcpServers > 0
-                    ? l10n.connectedCount(_connectedMcpServers)
-                    : l10n.mcpServersSubtitle,
-                onTap: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => McpServersPage(core: widget.core),
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.plug),
+                      title: l10n.mcpTools,
+                      subtitle: _connectedMcpServers > 0
+                          ? l10n.connectedCount(_connectedMcpServers)
+                          : l10n.mcpServersSubtitle,
+                      onTap: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => McpServersPage(core: widget.core),
+                          ),
+                        );
+                        if (mounted) _refreshSubtitles();
+                      },
                     ),
-                  );
-                  if (mounted) _refreshSubtitles();
-                },
-              ),
-            ],
-          ),
-          KeListGroup(
-            header: l10n.displayAndAppearance,
-            children: [
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.palette),
-                title: l10n.display,
-                subtitle: l10n.displaySubtitle,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        DisplaySettingsPage(controller: _displaySettings),
-                  ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          KeListGroup(
-            header: l10n.roleplayAndPersonas,
-            children: [
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.user),
-                title: l10n.userPersonas,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => RpLibraryPage(
-                        core: widget.core,
-                        credentialStore: widget.credentialStore,
-                        documentBridge: widget.documentBridge,
-                        initialTab: 1,
-                        title: l10n.personas,
+                KeListGroup(
+                  header: l10n.displayAndAppearance,
+                  children: [
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.palette),
+                      title: l10n.display,
+                      subtitle: l10n.displaySubtitle,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              DisplaySettingsPage(controller: _displaySettings),
+                        ),
                       ),
                     ),
-                  );
-                },
-              ),
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.fileSliders),
-                title: l10n.promptPresets,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => RpLibraryPage(
-                        core: widget.core,
-                        credentialStore: widget.credentialStore,
-                        documentBridge: widget.documentBridge,
-                        initialTab: 2,
-                        title: l10n.promptPresets,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-          KeListGroup(
-            header: l10n.dataAndConversations,
-            children: [
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.archive),
-                title: l10n.archivedChats,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ArchivedConversationsPage(
-                        core: widget.core,
-                        credentialStore: widget.credentialStore,
-                      ),
-                    ),
-                  );
-                },
-              ),
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.upload),
-                title: l10n.backupKevera,
-                onTap: () => unawaited(
-                  handleBackupDialog(
-                    context: context,
-                    core: widget.core,
-                    onMessage: (msg) => _showSnackbar(context, msg),
-                  ),
+                  ],
                 ),
-              ),
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.download),
-                title: l10n.restoreKevera,
-                onTap: () => unawaited(
-                  handleRestoreDialog(
-                    context: context,
-                    core: widget.core,
-                    onRestored: () async {
-                      await _displaySettings.load();
-                      if (!mounted) return;
-                      await _refreshSubtitles();
-                      if (mounted) widget.onRestored?.call();
-                    },
-                    onMessage: (msg) => _showSnackbar(context, msg),
-                    documentBridge: widget.documentBridge,
-                  ),
+                KeListGroup(
+                  header: l10n.roleplayAndPersonas,
+                  children: [
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.user),
+                      title: l10n.userPersonas,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => RpLibraryPage(
+                              core: widget.core,
+                              credentialStore: widget.credentialStore,
+                              documentBridge: widget.documentBridge,
+                              initialTab: 1,
+                              title: l10n.personas,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.fileSliders),
+                      title: l10n.promptPresets,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => RpLibraryPage(
+                              core: widget.core,
+                              credentialStore: widget.credentialStore,
+                              documentBridge: widget.documentBridge,
+                              initialTab: 2,
+                              title: l10n.promptPresets,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          KeListGroup(
-            header: l10n.diagnostics,
-            children: [
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.fileText),
-                title: l10n.logs,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => LogViewerPage(
-                        core: widget.core,
-                        documentBridge: widget.documentBridge,
+                KeListGroup(
+                  header: l10n.dataAndConversations,
+                  children: [
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.archive),
+                      title: l10n.archivedChats,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ArchivedConversationsPage(
+                              core: widget.core,
+                              credentialStore: widget.credentialStore,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.upload),
+                      title: l10n.backupKevera,
+                      onTap: () => unawaited(
+                        handleBackupDialog(
+                          context: context,
+                          core: widget.core,
+                          onMessage: (msg) => _showSnackbar(context, msg),
+                        ),
                       ),
                     ),
-                  );
-                },
-              ),
-            ],
-          ),
-          KeListGroup(
-            header: l10n.system,
-            children: [
-              KeListRow(
-                leading: const SettingsIcon(LucideIcons.info),
-                title: l10n.about,
-                subtitle: l10n.appTitle,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const AboutPage()),
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.download),
+                      title: l10n.restoreKevera,
+                      onTap: () => unawaited(
+                        handleRestoreDialog(
+                          context: context,
+                          core: widget.core,
+                          onRestored: () async {
+                            await _displaySettings.load();
+                            if (!mounted) return;
+                            await _refreshSubtitles();
+                            if (mounted) widget.onRestored?.call();
+                          },
+                          onMessage: (msg) => _showSnackbar(context, msg),
+                          documentBridge: widget.documentBridge,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                KeListGroup(
+                  header: l10n.diagnostics,
+                  children: [
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.fileText),
+                      title: l10n.logs,
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => LogViewerPage(
+                              core: widget.core,
+                              documentBridge: widget.documentBridge,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                KeListGroup(
+                  header: l10n.system,
+                  children: [
+                    KeListRow(
+                      leading: const SettingsIcon(LucideIcons.info),
+                      title: l10n.about,
+                      subtitle: l10n.appTitle,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AboutPage(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),

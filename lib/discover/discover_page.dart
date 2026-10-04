@@ -54,72 +54,70 @@ class DiscoverPage extends StatelessWidget {
     final tokens = context.keTokens;
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: KeAppBar(
-        title: context.l10n.discover,
-        automaticallyImplyLeading: false,
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          0,
-          MediaQuery.viewPaddingOf(context).top + tokens.sizes.navHeight + 12,
-          0,
-          tokens.sizes.tabHeight + 32,
-        ),
-        children: [
-          KeListGroup(
-            header: context.l10n.socialAndMedia,
-            children: [
-              KeListRow(
-                leading: Icon(
-                  Icons.bubble_chart_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
-                title: context.l10n.moments,
-                subtitle: context.l10n.momentsSubtitle,
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  if (core != null && credentialStore != null) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => MomentFeedPage(
-                          core: core!,
-                          credentialStore: credentialStore!,
-                        ),
+      body: CustomScrollView(
+        slivers: [
+          KeLargeTitleHeader(title: context.l10n.discover),
+          SliverPadding(
+            padding: EdgeInsets.only(bottom: tokens.sizes.tabHeight + 32),
+            sliver: SliverList.list(
+              children: [
+                KeListGroup(
+                  header: context.l10n.socialAndMedia,
+                  children: [
+                    KeListRow(
+                      leading: Icon(
+                        Icons.bubble_chart_outlined,
+                        color: tokens.colors.textSecondary,
                       ),
-                    );
-                  } else {
-                    _showComingSoon(context, context.l10n.moments);
-                  }
-                },
-              ),
-              KeListRow(
-                leading: Icon(
-                  Icons.photo_library_outlined,
-                  color: tokens.colors.textSecondary,
-                ),
-                title: context.l10n.gallery,
-                subtitle: context.l10n.gallerySubtitle,
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  if (core != null) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => AlbumShelfPage(
-                          repository: CoreAlbumRepository(core!),
-                          onNavigateToMessage: (convId, msgId) =>
-                              _navigateToMessage(context, convId, msgId),
-                          documentBridge:
-                              documentBridge ?? DocumentPlatformBridge.instance,
-                        ),
+                      title: context.l10n.moments,
+                      subtitle: context.l10n.momentsSubtitle,
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        if (core != null && credentialStore != null) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => MomentFeedPage(
+                                core: core!,
+                                credentialStore: credentialStore!,
+                              ),
+                            ),
+                          );
+                        } else {
+                          _showComingSoon(context, context.l10n.moments);
+                        }
+                      },
+                    ),
+                    KeListRow(
+                      leading: Icon(
+                        Icons.photo_library_outlined,
+                        color: tokens.colors.textSecondary,
                       ),
-                    );
-                  } else {
-                    _showComingSoon(context, context.l10n.gallery);
-                  }
-                },
-              ),
-            ],
+                      title: context.l10n.gallery,
+                      subtitle: context.l10n.gallerySubtitle,
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        if (core != null) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AlbumShelfPage(
+                                repository: CoreAlbumRepository(core!),
+                                onNavigateToMessage: (convId, msgId) =>
+                                    _navigateToMessage(context, convId, msgId),
+                                documentBridge:
+                                    documentBridge ??
+                                    DocumentPlatformBridge.instance,
+                              ),
+                            ),
+                          );
+                        } else {
+                          _showComingSoon(context, context.l10n.gallery);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),
