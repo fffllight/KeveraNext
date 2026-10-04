@@ -39,7 +39,8 @@ Kevera has three deliberately narrow owners:
 - Rust owns the canonical conversation and message model, SQLite, generation
   lifecycle, provider boundary, errors, and cancellation.
 - Kotlin owns Android document transfers, secure credentials, gallery export,
-  foreground generation presentation, and Surface/display integration. HyperOS
+  foreground generation presentation, Surface/display integration, and the
+  Tavern Helper GeckoView host with its fixed built-in bridge. HyperOS
   private integrations remain future work.
 
 There is no local HTTP server, old-Kevera compatibility layer, legacy importer, or second
@@ -1058,8 +1059,8 @@ Android errors / bootstrap failures
   for Android exceptions and failures before Core is available. Rust imports
   records by stable ID into atomic files and only then removes journal records.
   Kotlin also copies explicitly prepared exports to the user-selected document.
-- **Provider-wide coverage**: `LoggedProvider` wraps OpenAI-compatible,
-  OpenAI Responses, and Gemini providers at construction, including providers
+- **Provider-wide coverage**: `LoggedProvider` wraps every protocol adapter
+  at construction, including providers
   used by Moments. Each tool continuation is recorded as its own provider
   request with duration, outcome, request shape, and usage. Start and terminal
   records share a request ID; a process exit cannot erase the fact that a request
@@ -1134,7 +1135,7 @@ Key invariants:
   - Provides unified access to `Conversation profile`, `Prompt preview`, `Export`, `Model Providers`, and `MCP tools`.
   - Global RP management belongs to `RpLibraryPage`, one of the four shell tabs.
 - **Root Shell Structure (Phase 16)**:
-  - `KeveraShellPage` is the app root: a 4-tab `IndexedStack` (Chats, RP Library, Search, Settings) behind `extendBody` edge-to-edge chrome.
+  - `KeveraShellPage` is the app root: a 4-tab `IndexedStack` (Chats, Characters/RP Library, Discover, Settings) behind `extendBody` edge-to-edge chrome. Local search opens from the conversation list; Discover hosts the album and Moments.
   - `KeTabBar` provides floating opaque navigation (`KeSurface` tab-bar role, solid-tint selection lens with AndroidLiquidGlass-style drag/spring interaction) above the extended body, keeping safe-area insets and 44dp tap targets.
   - Tab state is ephemeral widget state; durable truth stays in `KeveraCore`.
 
@@ -1317,8 +1318,9 @@ the display-settings foundation and color mode, and Phase 24 rendering controls.
 The Phase 20 Moments image pipeline is also integrated.
 Phase 17 generation interactions are merged. Phase 16's design-system
 foundation is merged (its Liquid Glass material has been replaced by opaque `KeSurface`), while its remaining surface migration and HyperOS 4
-real-device validation are still pending. Anthropic is a reserved Provider
-extension point. Super Island, HyperOS focus/promoted notifications, CVW, and
+real-device validation are still pending. Claude Messages and Gemini
+generateContent are served by the native adapter alongside OpenAI-compatible
+Chat Completions / Responses and Gemini Interactions. Super Island, HyperOS focus/promoted notifications, CVW, and
 freeform windowing remain future work.
 
 
@@ -1327,6 +1329,8 @@ global/character/chat bindings. Embedded CC books initialize once atomically;
 exports overlay the current primary book. Raw generation shares a bounded pure JS
 single-pass scanner with its Web preview and verifies book/binding revisions
 before committing macro effects. Constant/selective before/after and depth/role groups
-are currently supported, including the helper's reverse-history insertion and macro phases. Ordinary generation rejects active bindings until its
-scan pipeline is implemented; it cannot silently omit an enabled worldbook.
+are currently supported, including the helper's reverse-history insertion and macro phases. Ordinary generation
+runs the same shared scan in Core (`apply_native_worldbook`) and hands its before/after/depth
+blocks to the existing assembler; with an active binding but no known model context window it
+fails explicitly rather than silently omitting an enabled worldbook.
 See `tavern_helper.md` for the exact compatibility and tokenizer limits.
