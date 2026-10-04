@@ -20,6 +20,7 @@ class MessageBubbleForTesting extends StatefulWidget {
     this.variantInfo,
     this.onSelectVariant,
     this.core,
+    this.showSceneStateChanges = false,
     this.sceneStateRefreshEpoch = 0,
     super.key,
   });
@@ -38,6 +39,7 @@ class MessageBubbleForTesting extends StatefulWidget {
   final SwipeVariantInfo? variantInfo;
   final ValueChanged<String>? onSelectVariant;
   final KeveraCore? core;
+  final bool showSceneStateChanges;
   final int sceneStateRefreshEpoch;
 
   @override
@@ -87,6 +89,7 @@ class _MessageBubbleForTestingState extends State<MessageBubbleForTesting> {
       variantInfo: widget.variantInfo,
       onSelectVariant: widget.onSelectVariant,
       core: widget.core,
+      showSceneStateChanges: widget.showSceneStateChanges,
       sceneStateRefreshEpoch: widget.sceneStateRefreshEpoch,
     );
   }

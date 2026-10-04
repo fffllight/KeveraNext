@@ -489,27 +489,49 @@ void main() {
         ),
       ],
     );
-
-    await tester.pumpWidget(
-      wrapWithTheme(MessageBubbleForTesting(message: message, core: fakeCore)),
+    Widget build({required bool show, int epoch = 0}) => wrapWithTheme(
+      MessageBubbleForTesting(
+        message: message,
+        core: fakeCore,
+        showSceneStateChanges: show,
+        sceneStateRefreshEpoch: epoch,
+      ),
     );
+
+    await tester.pumpWidget(build(show: true));
     await tester.pumpAndSettle();
     expect(find.text('1 scene change'), findsOneWidget);
 
-    fakeCore.settings = const SceneStateSettingsView(
-      enabled: true,
-      allowModelUpdates: true,
-      injectIntoPrompt: true,
-      showStateChanges: false,
+    fakeCore.changes = [];
+    await tester.pumpWidget(build(show: true, epoch: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('1 scene change'), findsNothing);
+  });
+
+  testWidgets('scene change badge is not built while changes are hidden', (
+    tester,
+  ) async {
+    const message = MessageView(
+      id: 'assistant-1',
+      conversationId: 'conv-1',
+      role: MessageRoleView.assistant,
+      status: MessageStatusView.complete,
+      parts: [MessagePartView(kind: MessagePartKindView.text, text: 'Hello')],
+      createdAtMs: 0,
     );
-    await tester.pumpWidget(
-      wrapWithTheme(
-        MessageBubbleForTesting(
-          message: message,
-          core: fakeCore,
-          sceneStateRefreshEpoch: 1,
+    final fakeCore = FakeSceneStateCore(
+      changes: const [
+        SceneStateChangeView(
+          path: 'scene.location',
+          label: 'Scene location',
+          oldValue: 'Courtyard',
+          newValue: 'Library',
         ),
-      ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      wrapWithTheme(MessageBubbleForTesting(message: message, core: fakeCore)),
     );
     await tester.pumpAndSettle();
 

@@ -49,6 +49,7 @@ class MessageBubble extends StatelessWidget {
     this.characterName,
     this.characterAssetId,
     this.tokenUsageText,
+    this.showSceneStateChanges = false,
     this.sceneStateRefreshEpoch = 0,
     super.key,
   });
@@ -78,6 +79,7 @@ class MessageBubble extends StatelessWidget {
   final String? characterName;
   final String? characterAssetId;
   final String? tokenUsageText;
+  final bool showSceneStateChanges;
   final int sceneStateRefreshEpoch;
 
   String _extractText() {
@@ -529,7 +531,8 @@ class MessageBubble extends StatelessWidget {
                         SizedBox(height: tokens.spacing.xs),
                       ],
                       ...parts,
-                      if (!isUser &&
+                      if (showSceneStateChanges &&
+                          !isUser &&
                           !isLive &&
                           core != null &&
                           message.status == MessageStatusView.complete) ...[
@@ -841,13 +844,6 @@ class _SceneStateChangeBadgeState extends State<_SceneStateChangeBadge> {
   Future<void> _checkChanges() async {
     final requestEpoch = ++_requestEpoch;
     try {
-      final settings = await widget.core.getSceneStateSettings();
-      if (!settings.showStateChanges || !settings.enabled) {
-        if (mounted && requestEpoch == _requestEpoch && _changes != null) {
-          setState(() => _changes = null);
-        }
-        return;
-      }
       final changes = await widget.core.listSceneStateChanges(
         conversationId: widget.message.conversationId,
         messageId: widget.message.id,

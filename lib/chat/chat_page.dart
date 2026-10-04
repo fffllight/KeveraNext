@@ -119,6 +119,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   int _projectionEpoch = 0;
   int _reloadRevision = 0;
   int _sceneStateRefreshEpoch = 0;
+  bool _showSceneStateChanges = false;
   final _messageAnchorKey = GlobalKey();
   bool _showInitialMessage = true;
 
@@ -365,6 +366,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       });
       _syncSubmission();
       unawaited(_watchConversation());
+      unawaited(_loadSceneStateSettings());
       _scrollAfterLayout();
       await _modelTasks?.load(conversation.id);
       await _loadProviderProfiles();
@@ -1450,6 +1452,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       setState(() {
         _sceneStateRefreshEpoch++;
       });
+      // Scene state settings are only edited from that page.
+      unawaited(_loadSceneStateSettings());
+    }
+  }
+
+  Future<void> _loadSceneStateSettings() async {
+    try {
+      final settings = await widget.core.getSceneStateSettings();
+      final show = settings.enabled && settings.showStateChanges;
+      if (mounted && show != _showSceneStateChanges) {
+        setState(() => _showSceneStateChanges = show);
+      }
+    } on Object catch (error, stack) {
+      // Without settings the change badges stay hidden.
+      ApplicationLogCapture.captureHandled(
+        'Scene state settings',
+        error,
+        stack,
+      );
     }
   }
 
@@ -1926,6 +1947,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               core: widget.core,
               characterName: _characterName,
               characterAssetId: _characterAssetId,
+              showSceneStateChanges: _showSceneStateChanges,
               sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
               onQuote: (text) {
                 Navigator.of(context).pop();
@@ -2022,6 +2044,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   core: widget.core,
                   characterName: _characterName,
                   characterAssetId: _characterAssetId,
+                  showSceneStateChanges: _showSceneStateChanges,
                   sceneStateRefreshEpoch: _sceneStateRefreshEpoch,
                   onQuote: _quoteMessage,
                   onEdit: _startEditing,
