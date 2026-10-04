@@ -45,7 +45,6 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
   final Map<String, Future<AssetView?>> _assetLoads = {};
 
   StreamSubscription<int>? _revisionSub;
-  Timer? _jobsPollTimer;
 
   // Active commenting state
   String? _targetMomentId;
@@ -67,16 +66,11 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       _loadFeed(silent: true);
       _checkActiveJobs();
     });
-
-    _jobsPollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      _checkActiveJobs();
-    });
   }
 
   @override
   void dispose() {
     _revisionSub?.cancel();
-    _jobsPollTimer?.cancel();
     _repository.dispose();
     _commentController.dispose();
     _commentFocusNode.dispose();

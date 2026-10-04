@@ -32,6 +32,7 @@ rquickjs = { version = "=0.12.2", features = ["bindgen"] }
 axum = "0.8.8"
 rmcp = { version = "3.2.0", default-features = false, features = ["client", "macros", "server", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 tempfile = "3.27.0"
+tokio = { version = "1.53.1", features = ["test-util"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

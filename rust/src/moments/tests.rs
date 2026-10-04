@@ -865,6 +865,52 @@ async fn generated_post_keeps_text_and_prompt_without_an_image_tool() {
     assert!(feed[0].images.is_empty());
 }
 
+#[tokio::test(start_paused = true)]
+async fn idle_runner_sleeps_until_notified() {
+    use super::queue::{MomentRunner, enqueue_post_job};
+
+    let temp = tempfile::tempdir().unwrap();
+    let storage = Storage::open(temp.path()).unwrap();
+    let core = Arc::new(CoreInner::new(storage).unwrap());
+    let character = core.storage.create_character("Alice", "Painter").unwrap();
+    set_test_provider(
+        &core,
+        Arc::new(FixedMomentProvider {
+            response: r#"{"body":"Generated post","prompt":"blue fixture pixel"}"#.to_owned(),
+        }),
+    );
+    let runner = Arc::new(MomentRunner::new(Arc::clone(&core)));
+    runner.start();
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+
+    // Inserted behind the runner's back: only a timer wakeup could find it.
+    let job_id = {
+        let conn = core.storage.lock().unwrap();
+        enqueue_post_job(
+            &conn,
+            &character.id,
+            &[],
+            &MomentSettings {
+                stagger_enabled: false,
+                ..Default::default()
+            },
+            "moments-test",
+        )
+        .unwrap()
+    };
+    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    let job = super::queue::list_jobs(&core.storage.lock().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|job| job.id == job_id)
+        .unwrap();
+    assert_eq!(job.state, "queued");
+
+    runner.notify();
+    wait_for_completed_job(&core.storage, &job_id).await;
+    runner.stop();
+}
+
 #[tokio::test]
 async fn failed_post_job_is_not_replayed_after_runner_restart() {
     use super::queue::{MomentRunner, enqueue_post_job};

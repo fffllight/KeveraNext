@@ -77,6 +77,8 @@ impl KeveraCore {
 
     pub fn apply_restore(&self, backup_path: String) -> Result<RestoredBackupView, CoreError> {
         let restored = self.inner.restore_backup(&backup_path)?;
+        // The restored database can hold pending Moment steps.
+        self.moment_runner.notify();
         Ok(RestoredBackupView {
             api_keys_json: restored.api_keys_json,
             needs_restart: restored.reinitialize_error.is_some(),

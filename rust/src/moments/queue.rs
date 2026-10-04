@@ -962,8 +962,10 @@ impl MomentRunner {
         }
     }
 
+    /// Wakes the loop. `notify_one` keeps a permit when the loop is between
+    /// waits, so a job enqueued while it scans the queue is never missed.
     pub fn notify(&self) {
-        self.notify.notify_waiters();
+        self.notify.notify_one();
     }
 
     pub fn cancel(&self, job_id: &str) -> Result<bool, CoreError> {
@@ -1050,11 +1052,9 @@ impl MomentRunner {
             let step = match find_next_pending_step(&self.core.storage) {
                 Some(s) => s,
                 None => {
-                    // No pending steps at all. Wait for notify.
-                    tokio::select! {
-                        _ = self.notify.notified() => {},
-                        _ = tokio::time::sleep(Duration::from_secs(10)) => {},
-                    }
+                    // Every enqueue, retry and restore notifies, so an idle
+                    // runner needs no timer wakeups.
+                    self.notify.notified().await;
                     continue;
                 }
             };
@@ -1175,7 +1175,7 @@ impl MomentRunner {
                         "failed to persist moment step result"
                     );
                 }
-                runner_notify.notify_waiters();
+                runner_notify.notify_one();
                 if let Ok(mut tasks) = runner_step_aborts.lock() {
                     tasks.remove(&cleanup_key);
                 }

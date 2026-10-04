@@ -22,7 +22,6 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
   bool _loading = true;
   int _loadEpoch = 0;
   StreamSubscription<int>? _revisionSub;
-  Timer? _pollingTimer;
 
   @override
   void initState() {
@@ -31,16 +30,11 @@ class _MomentJobsPageState extends State<MomentJobsPage> {
     _revisionSub = widget.repository.revisionStream.listen((_) {
       _loadJobs(silent: true);
     });
-    // Poll every 3 seconds while on this page to catch time-based transitions
-    _pollingTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      _loadJobs(silent: true);
-    });
   }
 
   @override
   void dispose() {
     _revisionSub?.cancel();
-    _pollingTimer?.cancel();
     super.dispose();
   }
 
