@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/conversations/archived_conversations_page.dart';
 import 'package:kevera_next/conversations/conversation_list_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';

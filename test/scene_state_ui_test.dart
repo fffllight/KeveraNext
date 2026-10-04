@@ -3,7 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/scene_state/scene_state_diff_sheet.dart';
 import 'package:kevera_next/scene_state/scene_state_page.dart';
 import 'package:kevera_next/scene_state/scene_state_settings_dialog.dart';
+import 'package:kevera_next/src/rust/api/characters.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/scene_state.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 import 'helpers/message_bubble_for_testing.dart';

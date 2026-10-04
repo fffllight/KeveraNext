@@ -7,7 +7,7 @@ import 'package:kevera_next/platform/display_activity.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/rp/album/lru_cache.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/album.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 

@@ -13,6 +13,7 @@ import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
+import 'package:kevera_next/src/rust/api/backup.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';

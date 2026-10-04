@@ -9,6 +9,8 @@ import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/provider_profiles_page.dart';
 import 'package:kevera_next/settings/settings_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/mcp.dart';
+import 'package:kevera_next/src/rust/api/provider_profiles.dart';
 import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';

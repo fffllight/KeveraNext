@@ -261,6 +261,12 @@ Chat commands include send, retry, continue, swipe, impersonate, and cancellatio
 by generation or conversation identity; internal storage/runtime objects remain
 inside Rust.
 
+The bridge lives in `rust/src/api/`, one module per domain (conversations,
+generation, characters, prompt presets, providers, MCP, Moments, Scene State,
+album, backup, ...). Each module owns its view DTOs and its own `impl KeveraCore`
+block, so FRB emits one Dart file per domain; `api/core.rs` only holds the
+`KeveraCore` object, its open/drop lifecycle, and display settings.
+
 ## Domain and persistence
 
 Rust has one authoritative `Conversation`, `Message`, and `MessagePart` model.

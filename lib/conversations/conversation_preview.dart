@@ -1,5 +1,5 @@
 import 'package:kevera_next/l10n/l10n.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 
 String? localizedConversationPreview(
   AppLocalizations l10n,

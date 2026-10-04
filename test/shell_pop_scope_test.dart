@@ -6,7 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/shell/ke_tab_bar.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
+import 'package:kevera_next/src/rust/api/characters.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/prompt_presets.dart';
+import 'package:kevera_next/src/rust/api/provider_profiles.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeShellCore implements KeveraCore {

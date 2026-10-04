@@ -14,8 +14,8 @@ impl TavernGenerationSink for TriggerSink {
 }
 #[flutter_rust_bridge::frb(ignore)]
 impl crate::generation::EventSink for TriggerSink {
-    fn add(&self, event: super::core::GenerationEvent) {
-        use super::core::GenerationEvent;
+    fn add(&self, event: super::generation::GenerationEvent) {
+        use super::generation::GenerationEvent;
         let value = match event {
             GenerationEvent::Started {
                 generation_id,

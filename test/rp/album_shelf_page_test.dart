@@ -4,7 +4,8 @@ import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/rp/album/album_detail_page.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
 import 'package:kevera_next/rp/album/album_shelf_page.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/album.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 

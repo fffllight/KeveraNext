@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/rp/prompt_settings_page.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/interop.dart';
+import 'package:kevera_next/src/rust/api/prompt_presets.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
 import 'character_card_interop_ui_test.dart' as support;

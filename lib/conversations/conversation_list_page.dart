@@ -10,6 +10,7 @@ import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/search/local_search_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';

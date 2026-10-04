@@ -1,3 +1,5 @@
+import 'package:kevera_next/src/rust/api/album.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 abstract class AlbumRepository {

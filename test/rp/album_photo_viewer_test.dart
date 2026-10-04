@@ -7,7 +7,8 @@ import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/rp/album/album_photo_viewer.dart';
 import 'package:kevera_next/rp/album/album_repository.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/album.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 import '../toast_test_support.dart';

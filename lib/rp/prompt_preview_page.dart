@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/generation.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 

@@ -12,6 +12,8 @@ import 'package:kevera_next/moments/moment_repository.dart';
 import 'package:kevera_next/moments/moment_settings_page.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/characters.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
 import 'package:kevera_next/src/rust/moments/domain.dart';

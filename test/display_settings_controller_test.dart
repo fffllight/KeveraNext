@@ -5,6 +5,8 @@ import 'package:kevera_next/settings/display_settings_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/settings/settings_page.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/mcp.dart';
+import 'package:kevera_next/src/rust/api/provider_profiles.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 class FakeDisplayCore implements KeveraCore {

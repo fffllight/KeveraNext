@@ -9,7 +9,12 @@ import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/rp/conversation_profile_dialog.dart';
 import 'package:kevera_next/rp/prompt_preview_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/characters.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/generation.dart';
+import 'package:kevera_next/src/rust/api/mcp.dart';
+import 'package:kevera_next/src/rust/api/prompt_presets.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 import 'helpers/message_bubble_for_testing.dart';

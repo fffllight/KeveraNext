@@ -1,4 +1,7 @@
-use super::core::{KeveraCore, ProviderSummaryView, ProviderTestResult};
+use super::{
+    core::KeveraCore,
+    provider_profiles::{ProviderSummaryView, ProviderTestResult},
+};
 use crate::{
     error::CoreError,
     provider::request_options::{RequestOptions, merge, parse_body},

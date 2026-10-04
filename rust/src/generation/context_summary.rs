@@ -392,7 +392,7 @@ async fn summarize_batches(
 mod tests {
     use super::*;
     use crate::{
-        api::GenerationEvent,
+        api::generation::GenerationEvent,
         domain::GenerationStatus,
         generation::{ActiveProvider, EventSink, ProviderKind, ProviderSummary},
         provider::{ProviderEvent, ProviderFinishReason, ProviderFuture, ProviderStream},
@@ -751,7 +751,8 @@ mod tests {
             Some(GenerationEvent::Completed { .. })
         ));
         let (snapshot, _) = core.observations.subscribe();
-        let crate::api::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot else {
+        let crate::api::generation::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot
+        else {
             panic!("Expected recovery snapshot")
         };
         let generation = generations.last().unwrap();

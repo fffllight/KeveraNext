@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/generation.dart';
 
 /// Page-owned display projection; generation and persistence remain in Rust.
 /// Mutations are published once per coalesced event batch.

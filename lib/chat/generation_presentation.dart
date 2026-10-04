@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:kevera_next/l10n/app_localizations.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/generation.dart';
 
 enum GenerationPhase {
   preparing,

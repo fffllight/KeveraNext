@@ -3,6 +3,7 @@ import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/conversations/conversation_preview.dart';
 import 'package:kevera_next/conversations/format_time.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';

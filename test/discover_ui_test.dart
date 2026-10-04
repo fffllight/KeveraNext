@@ -6,7 +6,12 @@ import 'package:kevera_next/rp/album/album_shelf_page.dart';
 import 'package:kevera_next/rp/rp_library_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/shell/kevera_shell_page.dart';
+import 'package:kevera_next/src/rust/api/album.dart';
+import 'package:kevera_next/src/rust/api/characters.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/mcp.dart';
+import 'package:kevera_next/src/rust/api/prompt_presets.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 import 'toast_test_support.dart';

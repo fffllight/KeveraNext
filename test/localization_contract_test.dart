@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevera_next/conversations/conversation_preview.dart';
 import 'package:kevera_next/l10n/l10n.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 
 void main() {
   test(

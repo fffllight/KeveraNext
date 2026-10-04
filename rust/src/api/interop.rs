@@ -1,4 +1,7 @@
-use super::core::{KeveraCore, PromptModulePlacementView, PromptModuleRoleView, PromptPresetView};
+use super::{
+    core::KeveraCore,
+    prompt_presets::{PromptModulePlacementView, PromptModuleRoleView, PromptPresetView},
+};
 use crate::{
     error::CoreError,
     preset,
@@ -399,7 +402,7 @@ impl KeveraCore {
         &self,
         character_id: String,
         greeting_index: Option<u32>,
-    ) -> Result<super::core::ConversationView, CoreError> {
+    ) -> Result<super::conversations::ConversationView, CoreError> {
         let mut conn = self.inner.storage.lock()?;
         let tx = conn.transaction()?;
         let (name,definition,first,alternates,raw):(String,String,Option<String>,String,Option<String>)=tx.query_row("SELECT c.name,c.definition,c.first_message,c.alternate_greetings_json,r.raw_json FROM characters c LEFT JOIN character_card_raw r ON r.character_id=c.id WHERE c.id=?1",[&character_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;

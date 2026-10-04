@@ -9,6 +9,7 @@ import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/generation.dart';
 
 /// A UI submission outlives its route; Core still owns the accepted generation.
 class ChatSubmission {

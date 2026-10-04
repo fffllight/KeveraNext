@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/platform/document_platform_bridge.dart';
+import 'package:kevera_next/src/rust/api/backup.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/api/logging.dart';
 import 'package:kevera_next/theme/tokens/ke_tokens.dart';

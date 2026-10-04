@@ -5,7 +5,7 @@ import 'package:kevera_next/conversations/conversation_list_page.dart';
 import 'package:kevera_next/conversations/conversation_row.dart';
 import 'package:kevera_next/search/local_search_page.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 import 'conversation_management_ui_test.dart' show FakeManagementKeveraCore;

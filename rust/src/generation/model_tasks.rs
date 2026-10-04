@@ -545,7 +545,7 @@ pub(super) async fn collect_text(
 mod tests {
     use super::*;
     use crate::api::core::KeveraCore;
-    use crate::api::core::{ProviderKindView, ProviderProfileInput};
+    use crate::api::provider_profiles::{ProviderKindView, ProviderProfileInput};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn setup(core: &KeveraCore, url: String, task: ModelTask) -> (String, String, String) {

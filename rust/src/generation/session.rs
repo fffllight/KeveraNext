@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{EventSink, core_tool_error};
 use crate::{
-    api::{GenerationEvent, ToolStateView},
+    api::generation::{GenerationEvent, ToolStateView},
     domain::{GenerationStatus, MessagePart},
     error::CoreError,
     provider::{

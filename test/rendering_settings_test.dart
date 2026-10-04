@@ -5,7 +5,10 @@ import 'package:kevera_next/chat/widgets/reasoning_drawer.dart';
 import 'package:kevera_next/settings/display_settings_controller.dart';
 import 'package:kevera_next/settings/display_settings_page.dart';
 import 'package:kevera_next/settings/display_settings_scope.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/mcp.dart';
+import 'package:kevera_next/src/rust/api/provider_profiles.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 

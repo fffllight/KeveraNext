@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 
 class MessageBubbleForTesting extends StatefulWidget {

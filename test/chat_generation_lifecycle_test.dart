@@ -12,8 +12,11 @@ import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/l10n/l10n.dart';
 import 'package:kevera_next/platform/generation_platform_bridge.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/generation.dart';
 import 'package:kevera_next/src/rust/api/model_tasks.dart';
+import 'package:kevera_next/src/rust/api/provider_profiles.dart';
 import 'package:kevera_next/src/rust/api/providers.dart';
 import 'package:kevera_next/src/rust/error.dart';
 

@@ -5,7 +5,7 @@ import 'package:kevera_next/chat/chat_composer.dart';
 import 'package:kevera_next/chat/chat_page.dart';
 import 'package:kevera_next/chat/chat_timeline.dart';
 import 'package:kevera_next/settings/provider_credentials.dart';
-import 'package:kevera_next/src/rust/api/core.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
 import 'chat_consolidation_ui_test.dart' show FakeConsolidationCore;

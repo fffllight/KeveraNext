@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
 use crate::{
-    api::GenerationEvent,
+    api::generation::GenerationEvent,
     context_projection::ContextProjection,
     domain::{ConversationSummary, GenerationStatus, MessagePart},
     error::CoreError,

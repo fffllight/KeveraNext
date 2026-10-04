@@ -7,7 +7,7 @@ use std::{
 use super::session::MAX_TOOL_ITERATIONS;
 use super::*;
 use crate::{
-    api::ToolStateView,
+    api::generation::ToolStateView,
     domain::{MessageRole, MessageStatus},
     error::CoreErrorKind,
     provider::{
@@ -5298,7 +5298,7 @@ async fn mcp_handshake_allows_new_generation_but_excludes_restore_until_dropped(
     let preparing = core.reserve_conversation(&conversation.id).unwrap();
     let background = core.reserve_background_operation().unwrap().unwrap();
     {
-        let create = api.create_mcp_server(crate::api::core::McpServerInput {
+        let create = api.create_mcp_server(crate::api::mcp::McpServerInput {
             display_name: "Slow MCP".to_owned(),
             server_url: server.url.clone(),
             allow_insecure_http: true,
@@ -5371,7 +5371,8 @@ async fn phase11_3_terminal_persistence_failure_degrades_core_and_blocks_new_gen
     assert!(!saw_completed);
     assert_eq!(errors.lock().unwrap().len(), 1);
     let (snapshot, _) = core.observations.subscribe();
-    let crate::api::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot else {
+    let crate::api::generation::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot
+    else {
         panic!()
     };
     assert!(!live_text.is_empty());
@@ -5442,7 +5443,8 @@ async fn continue_terminal_persistence_failure_retains_suffix_on_resubscribe() {
     assert_eq!(core.storage.load_messages(&conv_id).unwrap(), original);
     assert_eq!(original[1].status, MessageStatus::Complete);
     let (snapshot, _) = core.observations.subscribe();
-    let crate::api::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot else {
+    let crate::api::generation::GenerationWatchUpdate::Snapshot { generations, .. } = snapshot
+    else {
         panic!()
     };
     assert_eq!(generations[0].generation_id, generation_id);
@@ -7080,7 +7082,7 @@ async fn tool_definitions_and_tool_continuations_cannot_bypass_prompt_budget() {
 
 #[tokio::test]
 async fn detached_generation_recovers_snapshot_and_finishes_without_observers() {
-    use crate::api::GenerationWatchUpdate;
+    use crate::api::generation::GenerationWatchUpdate;
     let (_directory, core, conversation) = test_core();
     let id = core
         .start_generation(
@@ -7143,7 +7145,7 @@ async fn detached_generation_recovers_snapshot_and_finishes_without_observers() 
 
 #[tokio::test]
 async fn detached_generation_only_stops_on_explicit_cancel() {
-    use crate::api::GenerationWatchUpdate;
+    use crate::api::generation::GenerationWatchUpdate;
     let (_directory, core, conversation) = test_core();
     let id = core
         .start_generation(

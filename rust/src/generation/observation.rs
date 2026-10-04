@@ -1,6 +1,6 @@
 use super::EventSink;
 use crate::{
-    api::{GenerationEvent, GenerationSnapshot, GenerationWatchUpdate},
+    api::generation::{GenerationEvent, GenerationSnapshot, GenerationWatchUpdate},
     error::CoreError,
     frb_generated::StreamSink,
 };
@@ -123,7 +123,7 @@ impl GenerationObservations {
                 snapshot.tool_run_id = Some(tool_run_id.clone());
                 snapshot.tool_name = Some(tool_name.clone());
                 snapshot.tool_state = Some(*status);
-                snapshot.phase = if *status == crate::api::ToolStateView::Running {
+                snapshot.phase = if *status == crate::api::generation::ToolStateView::Running {
                     "toolRunning"
                 } else {
                     "generating"

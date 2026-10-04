@@ -3,11 +3,21 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/album.dart';
+import 'api/backup.dart';
+import 'api/characters.dart';
+import 'api/conversations.dart';
 import 'api/core.dart';
+import 'api/generation.dart';
 import 'api/interop.dart';
 import 'api/logging.dart';
+import 'api/mcp.dart';
 import 'api/model_tasks.dart';
+import 'api/moments.dart';
+import 'api/prompt_presets.dart';
+import 'api/provider_profiles.dart';
 import 'api/providers.dart';
+import 'api/scene_state.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -77,7 +87,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1581752857;
+  int get rustContentHash => -870846832;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -976,7 +986,7 @@ abstract class RustLibApi extends BaseApi {
     required KeveraCore that,
   });
 
-  Future<AffectStateView> crateApiCoreAffectStateViewDefault();
+  Future<AffectStateView> crateApiSceneStateAffectStateViewDefault();
 
   void crateApiLoggingAppendApplicationLog({
     required KeveraCore core,
@@ -994,7 +1004,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<DisplaySettings> crateApiCoreDisplaySettingsDefault();
 
-  Future<EnvironmentStateView> crateApiCoreEnvironmentStateViewDefault();
+  Future<EnvironmentStateView> crateApiSceneStateEnvironmentStateViewDefault();
 
   Future<LoggingSettingsView> crateApiLoggingGetLoggingSettings({
     required KeveraCore core,
@@ -1021,9 +1031,9 @@ abstract class RustLibApi extends BaseApi {
     LogCategoryView? category,
   });
 
-  Future<SceneStateInput> crateApiCoreSceneStateInputDefault();
+  Future<SceneStateInput> crateApiSceneStateSceneStateInputDefault();
 
-  Future<SceneStateView> crateApiCoreSceneStateViewDefault();
+  Future<SceneStateView> crateApiSceneStateSceneStateViewDefault();
 
   Future<void> crateApiLoggingSetLoggingSettings({
     required KeveraCore core,
@@ -7281,7 +7291,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<AffectStateView> crateApiCoreAffectStateViewDefault() {
+  Future<AffectStateView> crateApiSceneStateAffectStateViewDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -7297,14 +7307,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_affect_state_view,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCoreAffectStateViewDefaultConstMeta,
+        constMeta: kCrateApiSceneStateAffectStateViewDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCoreAffectStateViewDefaultConstMeta =>
+  TaskConstMeta get kCrateApiSceneStateAffectStateViewDefaultConstMeta =>
       const TaskConstMeta(debugName: "affect_state_view_default", argNames: []);
 
   @override
@@ -7443,7 +7453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "display_settings_default", argNames: []);
 
   @override
-  Future<EnvironmentStateView> crateApiCoreEnvironmentStateViewDefault() {
+  Future<EnvironmentStateView> crateApiSceneStateEnvironmentStateViewDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -7459,14 +7469,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_environment_state_view,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCoreEnvironmentStateViewDefaultConstMeta,
+        constMeta: kCrateApiSceneStateEnvironmentStateViewDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCoreEnvironmentStateViewDefaultConstMeta =>
+  TaskConstMeta get kCrateApiSceneStateEnvironmentStateViewDefaultConstMeta =>
       const TaskConstMeta(
         debugName: "environment_state_view_default",
         argNames: [],
@@ -7687,7 +7697,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<SceneStateInput> crateApiCoreSceneStateInputDefault() {
+  Future<SceneStateInput> crateApiSceneStateSceneStateInputDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -7703,18 +7713,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_scene_state_input,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCoreSceneStateInputDefaultConstMeta,
+        constMeta: kCrateApiSceneStateSceneStateInputDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCoreSceneStateInputDefaultConstMeta =>
+  TaskConstMeta get kCrateApiSceneStateSceneStateInputDefaultConstMeta =>
       const TaskConstMeta(debugName: "scene_state_input_default", argNames: []);
 
   @override
-  Future<SceneStateView> crateApiCoreSceneStateViewDefault() {
+  Future<SceneStateView> crateApiSceneStateSceneStateViewDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -7730,14 +7740,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_scene_state_view,
           decodeErrorData: null,
         ),
-        constMeta: kCrateApiCoreSceneStateViewDefaultConstMeta,
+        constMeta: kCrateApiSceneStateSceneStateViewDefaultConstMeta,
         argValues: [],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiCoreSceneStateViewDefaultConstMeta =>
+  TaskConstMeta get kCrateApiSceneStateSceneStateViewDefaultConstMeta =>
       const TaskConstMeta(debugName: "scene_state_view_default", argNames: []);
 
   @override

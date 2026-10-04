@@ -3,6 +3,7 @@ import 'package:kevera_next/chat/live_message_projection.dart';
 import 'package:kevera_next/chat/message_bubble.dart';
 import 'package:kevera_next/chat/swipe_variant_info.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/src/rust/api/conversations.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/ui_kit/ui_kit.dart';
 
