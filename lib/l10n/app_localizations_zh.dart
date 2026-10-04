@@ -1264,6 +1264,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get scrollToBottom => '滚动到底部';
 
   @override
+  String get scrollToTop => '滚动到顶部';
+
+  @override
   String get insertDraft => '插入代写草稿';
 
   @override

@@ -427,6 +427,7 @@
   "promptPreview": "Prompt Preview",
   "conversationSettings": "Conversation Settings",
   "scrollToBottom": "Scroll to bottom",
+  "scrollToTop": "Scroll to top",
   "insertDraft": "Insert drafted message",
   "chatPromptContext": "Chat Prompt Context",
   "chatPromptContextHint": "Tap an item to immediately update the conversation context",

@@ -103,6 +103,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _assistantMessageId;
   final _live = LiveMessageProjection();
   bool _isNearBottom = true;
+  bool _isNearTop = true;
   bool _impersonating = false;
   Map<String, SwipeVariantInfo> _swipeInfo = const {};
   final List<String> _pendingImagePaths = [];
@@ -248,9 +249,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ? position.extentAfter
         : position.extentBefore;
     final isNear = distance <= 100.0;
-    if (isNear != _isNearBottom) {
+    final isNearTop =
+        (_hasMessageAnchor ? position.extentBefore : position.extentAfter) <=
+        100.0;
+    if (isNear != _isNearBottom || isNearTop != _isNearTop) {
       setState(() {
         _isNearBottom = isNear;
+        _isNearTop = isNearTop;
       });
     }
   }
@@ -1733,6 +1738,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     HapticFeedback.selectionClick();
   }
 
+  Future<void> _scrollToTopManual() async {
+    HapticFeedback.selectionClick();
+    // Older rows are laid out lazily, so the oldest edge is only an estimate
+    // until it is reached; re-jump until the extent stops moving.
+    for (var attempt = 0; attempt < 8; attempt++) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      final target = _hasMessageAnchor
+          ? position.minScrollExtent
+          : position.maxScrollExtent;
+      if ((position.pixels - target).abs() < 0.5) return;
+      position.jumpTo(target);
+      await SchedulerBinding.instance.endOfFrame;
+    }
+  }
+
   Widget _buildAppBarTitle(BuildContext context) {
     final tokens = context.keTokens;
     final colors = tokens.colors;
@@ -2180,12 +2201,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             Positioned(
               right: 16,
               bottom: _bottomOverlayHeight + 12,
-              child: KeIconButton(
-                onPressed: _scrollToBottomManual,
-                tooltip: context.l10n.scrollToBottom,
-                icon: Icons.arrow_downward,
-                color: context.keTokens.colors.onAccent,
-                backgroundColor: context.keTokens.colors.accent,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!_isNearTop) ...[
+                    KeIconButton(
+                      onPressed: _scrollToTopManual,
+                      tooltip: context.l10n.scrollToTop,
+                      icon: Icons.arrow_upward,
+                      color: context.keTokens.colors.onAccent,
+                      backgroundColor: context.keTokens.colors.accent,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  KeIconButton(
+                    onPressed: _scrollToBottomManual,
+                    tooltip: context.l10n.scrollToBottom,
+                    icon: Icons.arrow_downward,
+                    color: context.keTokens.colors.onAccent,
+                    backgroundColor: context.keTokens.colors.accent,
+                  ),
+                ],
               ),
             ),
           Positioned(

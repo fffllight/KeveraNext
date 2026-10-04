@@ -400,6 +400,7 @@
   "promptPreview": "Prompt 预览",
   "conversationSettings": "对话设置",
   "scrollToBottom": "滚动到底部",
+  "scrollToTop": "滚动到顶部",
   "insertDraft": "插入代写草稿",
   "chatPromptContext": "对话 Prompt 上下文",
   "chatPromptContextHint": "点击项目即可立即更新对话上下文",

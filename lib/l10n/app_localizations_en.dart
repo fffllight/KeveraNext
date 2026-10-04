@@ -1372,6 +1372,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get scrollToBottom => 'Scroll to bottom';
 
   @override
+  String get scrollToTop => 'Scroll to top';
+
+  @override
   String get insertDraft => 'Insert drafted message';
 
   @override

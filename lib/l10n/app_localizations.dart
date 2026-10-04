@@ -2492,6 +2492,12 @@ abstract class AppLocalizations {
   /// **'Scroll to bottom'**
   String get scrollToBottom;
 
+  /// No description provided for @scrollToTop.
+  ///
+  /// In en, this message translates to:
+  /// **'Scroll to top'**
+  String get scrollToTop;
+
   /// No description provided for @insertDraft.
   ///
   /// In en, this message translates to:
