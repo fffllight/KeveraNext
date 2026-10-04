@@ -16,7 +16,10 @@ use uuid::Uuid;
 #[cfg(test)]
 use super::storage::insert_post;
 use super::{
-    domain::{MomentAuthorView, MomentJobStepView, MomentJobView, MomentPost, MomentReaction},
+    domain::{
+        MomentAuthorView, MomentJobStepView, MomentJobView, MomentPost, MomentPostView,
+        MomentReaction, MomentReactionView,
+    },
     engine::{ConcurrencyGate, complete_once, resolve_provider},
     parse::{parse_post_reply, parse_reaction_reply, strip_outer_quotes},
     prompts::{
@@ -33,6 +36,7 @@ use super::{
 use crate::{
     error::CoreError,
     generation::CoreInner,
+    provider::Provider,
     storage::{Storage, now_ms},
     tool::{ToolCall, ToolExecution, ToolResult},
 };
@@ -1292,477 +1296,397 @@ async fn execute_step(
     let (provider, model_label) = resolve_provider(core, settings.model_preset.as_ref())?;
 
     // Verify character still exists
-    let character = {
+    let (char_name, char_def) = {
         let conn = core.storage.lock()?;
-        let char_opt: Option<(String, String)> = conn
-            .query_row(
-                "SELECT name, definition FROM characters WHERE id = ?1",
-                [character_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        match char_opt {
-            Some(c) => c,
-            None => {
-                return Err(CoreError::not_found(format!(
-                    "Character {character_id} not found"
-                )));
-            }
-        }
+        conn.query_row(
+            "SELECT name, definition FROM characters WHERE id = ?1",
+            [character_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::not_found(format!("Character {character_id} not found")))?
     };
 
-    let (char_name, char_def) = character;
-
+    let step = Step {
+        core,
+        job_id,
+        character_id,
+        char_name,
+        char_def,
+        settings,
+        provider,
+        model_label,
+        token,
+    };
     match action {
-        "post" => {
-            let payload: PostJobPayload = serde_json::from_str(payload_json)
-                .map_err(|e| CoreError::invalid_input(format!("Bad payload: {e}")))?;
+        "post" => step.post(payload_json).await,
+        "comment" => step.comment(payload_json).await,
+        "reply" => step.reply(payload_json).await,
+        "banter" => step.banter(payload_json).await,
+        "regenerate" => step.regenerate(payload_json).await,
+        "outreach" => step.outreach(payload_json).await,
+        unknown => Err(CoreError::invalid_input(format!(
+            "Unknown step action: {unknown}"
+        ))),
+    }
+}
 
-            // Replay protection: if post already exists in database, succeed immediately
-            let existing_post = {
-                let conn = core.storage.lock()?;
-                super::storage::get_post(&conn, &payload.moment_id)?
-            };
-            if let Some(post) = existing_post {
-                let outcome = serde_json::json!({ "body": post.body }).to_string();
-                let conn = core.storage.lock()?;
-                let tx = conn.unchecked_transaction()?;
-                ensure_step_active(&tx, job_id, &token)?;
-                persist_answered_step(&tx, job_id, character_id, &outcome)?;
-                tx.commit()?;
-                bump_revision();
-                return Ok(outcome);
-            }
+/// One claimed job step for one character, resolved once before dispatch.
+struct Step<'a> {
+    core: &'a Arc<CoreInner>,
+    job_id: &'a str,
+    character_id: &'a str,
+    char_name: String,
+    char_def: String,
+    settings: MomentSettings,
+    provider: Arc<dyn Provider>,
+    model_label: String,
+    token: CancellationToken,
+}
 
-            let recent_posts = {
-                let conn = core.storage.lock()?;
-                get_character_recent_posts(&conn, character_id, 5)?
-            };
+fn parse_payload<T: serde::de::DeserializeOwned>(payload_json: &str) -> Result<T, CoreError> {
+    serde_json::from_str(payload_json)
+        .map_err(|e| CoreError::invalid_input(format!("Bad payload: {e}")))
+}
 
-            let (sys, usr) = build_post_prompt(
-                &char_name,
-                &char_def,
+fn find_comment(
+    post_view: &MomentPostView,
+    comment_id: &str,
+    missing: &'static str,
+) -> Result<MomentReactionView, CoreError> {
+    post_view
+        .comments
+        .iter()
+        .find(|c| c.id == comment_id)
+        .cloned()
+        .ok_or_else(|| CoreError::not_found(missing))
+}
+
+impl Step<'_> {
+    async fn complete(&self, (system, user): (String, String)) -> Result<String, CoreError> {
+        complete_once(
+            self.provider.clone(),
+            system,
+            user,
+            Some(self.token.clone()),
+        )
+        .await
+    }
+
+    fn post_view(&self, moment_id: &str) -> Result<MomentPostView, CoreError> {
+        let conn = self.core.storage.lock()?;
+        super::storage::get_post_view(&conn, moment_id, &self.settings.user_display_name)?
+            .ok_or_else(|| CoreError::not_found("Moment not found"))
+    }
+
+    fn new_comment(
+        &self,
+        moment_id: String,
+        body: String,
+        reply_to_id: Option<String>,
+        created_at_ms: i64,
+    ) -> MomentReaction {
+        MomentReaction {
+            id: Uuid::new_v4().to_string(),
+            moment_id,
+            author_character_id: Some(self.character_id.to_owned()),
+            kind: "comment".to_owned(),
+            body,
+            reply_to_id,
+            created_at_ms,
+        }
+    }
+
+    /// Applies the step's side effects and marks it answered in one
+    /// transaction, so a cancelled step never leaves a half-written result.
+    fn commit(
+        &self,
+        write: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<String, CoreError>,
+    ) -> Result<String, CoreError> {
+        let outcome = {
+            let conn = self.core.storage.lock()?;
+            let tx = conn.unchecked_transaction()?;
+            ensure_step_active(&tx, self.job_id, &self.token)?;
+            let outcome = write(&tx)?;
+            persist_answered_step(&tx, self.job_id, self.character_id, &outcome)?;
+            tx.commit()?;
+            outcome
+        };
+        bump_revision();
+        Ok(outcome)
+    }
+
+    async fn post(&self, payload_json: &str) -> Result<String, CoreError> {
+        let payload: PostJobPayload = parse_payload(payload_json)?;
+
+        // Replay protection: if post already exists in database, succeed immediately
+        let existing_post = {
+            let conn = self.core.storage.lock()?;
+            super::storage::get_post(&conn, &payload.moment_id)?
+        };
+        if let Some(post) = existing_post {
+            return self.commit(|_| Ok(serde_json::json!({ "body": post.body }).to_string()));
+        }
+
+        let recent_posts = {
+            let conn = self.core.storage.lock()?;
+            get_character_recent_posts(&conn, self.character_id, 5)?
+        };
+        let raw = self
+            .complete(build_post_prompt(
+                &self.char_name,
+                &self.char_def,
                 &recent_posts,
-                &settings.user_display_name,
-                Some(&settings.post_prompt),
-            );
+                &self.settings.user_display_name,
+                Some(&self.settings.post_prompt),
+            ))
+            .await?;
+        let (body, image_prompt) = parse_post_reply(&raw)?;
 
-            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
-            let (body, image_prompt) = parse_post_reply(&raw)?;
-
-            let (attachments, picture_warning) = match (&settings.image_tool, &image_prompt) {
-                (Some(preset), Some(prompt)) if !prompt.trim().is_empty() => {
-                    generate_post_images(core, preset, prompt.trim(), token.clone()).await?
-                }
-                (Some(_), _) => (Vec::new(), Some(image_warning("picture_no_prompt", None))),
-                (None, _) => (Vec::new(), None),
-            };
-            let assets = match assets_from_tool_attachments(&attachments) {
-                Ok(assets) => assets,
-                Err(error) => {
-                    cleanup_tool_attachments(core, &attachments);
-                    return Err(error);
-                }
-            };
-
-            let now = match now_ms() {
-                Ok(now) => now,
-                Err(error) => {
-                    cleanup_tool_attachments(core, &attachments);
-                    return Err(error);
-                }
-            };
+        let (attachments, picture_warning) = match (&self.settings.image_tool, &image_prompt) {
+            (Some(preset), Some(prompt)) if !prompt.trim().is_empty() => {
+                generate_post_images(self.core, preset, prompt.trim(), self.token.clone()).await?
+            }
+            (Some(_), _) => (Vec::new(), Some(image_warning("picture_no_prompt", None))),
+            (None, _) => (Vec::new(), None),
+        };
+        let persist = || {
+            let assets = assets_from_tool_attachments(&attachments)?;
             let post = MomentPost {
                 id: payload.moment_id.clone(),
-                author_character_id: Some(character_id.to_owned()),
-                created_at_ms: now,
+                author_character_id: Some(self.character_id.to_owned()),
+                created_at_ms: now_ms()?,
                 body,
                 image_prompt,
-                model: Some(model_label),
+                model: Some(self.model_label.clone()),
                 prompt_version: "moment-v1".to_owned(),
             };
-
             let outcome = serde_json::json!({
                 "body": post.body,
                 "image_count": attachments.len(),
                 "image_warning": picture_warning,
             })
             .to_string();
-            let persist_result = (|| {
-                let conn = core.storage.lock()?;
-                let tx = conn.unchecked_transaction()?;
-                ensure_step_active(&tx, job_id, &token)?;
-                insert_post_with_assets(&tx, &post, &assets)?;
-                persist_answered_step(&tx, job_id, character_id, &outcome)?;
-                tx.commit()?;
-                Ok::<(), CoreError>(())
-            })();
-            if let Err(error) = persist_result {
-                cleanup_tool_attachments(core, &attachments);
-                return Err(error);
-            }
-            bump_revision();
+            self.commit(|tx| {
+                insert_post_with_assets(tx, &post, &assets)?;
+                Ok(outcome)
+            })
+        };
+        persist().inspect_err(|_| cleanup_tool_attachments(self.core, &attachments))
+    }
 
-            Ok(outcome)
-        }
-        "comment" => {
-            let moment_id = if let Ok(p) = serde_json::from_str::<PostJobPayload>(payload_json) {
-                p.moment_id
-            } else if let Ok(p) = serde_json::from_str::<ReactionsJobPayload>(payload_json) {
-                p.moment_id
-            } else {
-                return Err(CoreError::invalid_input("Invalid comment payload"));
-            };
+    async fn comment(&self, payload_json: &str) -> Result<String, CoreError> {
+        let moment_id = if let Ok(p) = serde_json::from_str::<PostJobPayload>(payload_json) {
+            p.moment_id
+        } else if let Ok(p) = serde_json::from_str::<ReactionsJobPayload>(payload_json) {
+            p.moment_id
+        } else {
+            return Err(CoreError::invalid_input("Invalid comment payload"));
+        };
 
-            let (post_view, comments) = {
-                let conn = core.storage.lock()?;
-                let pv =
-                    super::storage::get_post_view(&conn, &moment_id, &settings.user_display_name)?
-                        .ok_or_else(|| CoreError::not_found("Moment not found"))?;
-                let cmts = pv.comments.clone();
-                (pv, cmts)
-            };
-
-            let (sys, usr) = build_comment_prompt(
-                &char_name,
-                &char_def,
+        let post_view = self.post_view(&moment_id)?;
+        let raw = self
+            .complete(build_comment_prompt(
+                &self.char_name,
+                &self.char_def,
                 &post_view,
-                &comments,
-                &settings.user_display_name,
-                Some(&settings.comment_prompt),
-            );
+                &post_view.comments,
+                &self.settings.user_display_name,
+                Some(&self.settings.comment_prompt),
+            ))
+            .await?;
+        let draft = parse_reaction_reply(&raw)?;
 
-            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
-            let draft = parse_reaction_reply(&raw)?;
-
-            let now = now_ms()?;
-            let rx_like = draft.like.then(|| MomentReaction {
-                id: Uuid::new_v4().to_string(),
-                moment_id: moment_id.clone(),
-                author_character_id: Some(character_id.to_owned()),
-                kind: "like".to_owned(),
-                body: String::new(),
-                reply_to_id: None,
-                created_at_ms: now,
-            });
-            let rx_comment = draft.comment.clone().map(|comment_body| MomentReaction {
-                id: Uuid::new_v4().to_string(),
-                moment_id: moment_id.clone(),
-                author_character_id: Some(character_id.to_owned()),
-                kind: "comment".to_owned(),
-                body: comment_body,
-                reply_to_id: None,
-                created_at_ms: now + 1,
-            });
-            let outcome = serde_json::json!({
+        let now = now_ms()?;
+        let rx_like = draft.like.then(|| MomentReaction {
+            id: Uuid::new_v4().to_string(),
+            moment_id: moment_id.clone(),
+            author_character_id: Some(self.character_id.to_owned()),
+            kind: "like".to_owned(),
+            body: String::new(),
+            reply_to_id: None,
+            created_at_ms: now,
+        });
+        let rx_comment = draft
+            .comment
+            .clone()
+            .map(|body| self.new_comment(moment_id.clone(), body, None, now + 1));
+        self.commit(|tx| {
+            for reaction in rx_like.iter().chain(&rx_comment) {
+                insert_reaction_in_transaction(tx, reaction)?;
+            }
+            Ok(serde_json::json!({
                 "liked": draft.like,
                 "comment": draft.comment,
             })
-            .to_string();
-            {
-                let conn = core.storage.lock()?;
-                let tx = conn.unchecked_transaction()?;
-                ensure_step_active(&tx, job_id, &token)?;
-                if let Some(reaction) = rx_like.as_ref() {
-                    insert_reaction_in_transaction(&tx, reaction)?;
-                }
-                if let Some(reaction) = rx_comment.as_ref() {
-                    insert_reaction_in_transaction(&tx, reaction)?;
-                }
-                persist_answered_step(&tx, job_id, character_id, &outcome)?;
-                tx.commit()?;
-            }
-            bump_revision();
+            .to_string())
+        })
+    }
 
-            Ok(outcome)
-        }
-        "reply" => {
-            let payload: RepliesJobPayload = serde_json::from_str(payload_json)
-                .map_err(|e| CoreError::invalid_input(format!("Bad payload: {e}")))?;
-
-            let (post_view, target_reaction) = {
-                let conn = core.storage.lock()?;
-                let pv = super::storage::get_post_view(
-                    &conn,
-                    &payload.moment_id,
-                    &settings.user_display_name,
-                )?
-                .ok_or_else(|| CoreError::not_found("Moment not found"))?;
-                let target = pv
-                    .comments
-                    .iter()
-                    .find(|c| c.id == payload.target_reaction_id)
-                    .cloned()
-                    .ok_or_else(|| CoreError::not_found("Target comment not found"))?;
-                (pv, target)
-            };
-
-            let (sys, usr) = build_reply_prompt(
-                &char_name,
-                &char_def,
+    async fn reply(&self, payload_json: &str) -> Result<String, CoreError> {
+        let payload: RepliesJobPayload = parse_payload(payload_json)?;
+        let post_view = self.post_view(&payload.moment_id)?;
+        let target = find_comment(
+            &post_view,
+            &payload.target_reaction_id,
+            "Target comment not found",
+        )?;
+        let raw = self
+            .complete(build_reply_prompt(
+                &self.char_name,
+                &self.char_def,
                 &post_view,
-                &target_reaction,
-                &settings.user_display_name,
-                Some(&settings.reply_prompt),
-            );
-
-            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
-            let reply_text = strip_outer_quotes(&raw);
-            if reply_text.is_empty() {
-                return Err(CoreError::protocol("Empty reply response"));
-            }
-
-            let now = now_ms()?;
-            let rx = MomentReaction {
-                id: Uuid::new_v4().to_string(),
-                moment_id: payload.moment_id,
-                author_character_id: Some(character_id.to_owned()),
-                kind: "comment".to_owned(),
-                body: reply_text.clone(),
-                reply_to_id: Some(payload.target_reaction_id),
-                created_at_ms: now,
-            };
-            let outcome = serde_json::json!({ "comment": reply_text }).to_string();
-            {
-                let conn = core.storage.lock()?;
-                let tx = conn.unchecked_transaction()?;
-                ensure_step_active(&tx, job_id, &token)?;
-                insert_reaction_in_transaction(&tx, &rx)?;
-                persist_answered_step(&tx, job_id, character_id, &outcome)?;
-                tx.commit()?;
-            }
-            bump_revision();
-
-            Ok(outcome)
+                &target,
+                &self.settings.user_display_name,
+                Some(&self.settings.reply_prompt),
+            ))
+            .await?;
+        let reply_text = strip_outer_quotes(&raw);
+        if reply_text.is_empty() {
+            return Err(CoreError::protocol("Empty reply response"));
         }
-        "banter" => {
-            let payload: BanterJobPayload = serde_json::from_str(payload_json)
-                .map_err(|e| CoreError::invalid_input(format!("Bad payload: {e}")))?;
+        let rx = self.new_comment(
+            payload.moment_id,
+            reply_text.clone(),
+            Some(payload.target_reaction_id),
+            now_ms()?,
+        );
+        self.commit(|tx| {
+            insert_reaction_in_transaction(tx, &rx)?;
+            Ok(serde_json::json!({ "comment": reply_text }).to_string())
+        })
+    }
 
-            let target_comment_id = payload.targets.get(character_id).ok_or_else(|| {
-                CoreError::invalid_input("No target comment for this banter speaker")
-            })?;
-
-            let (post_view, target_reaction) = {
-                let conn = core.storage.lock()?;
-                let pv = super::storage::get_post_view(
-                    &conn,
-                    &payload.moment_id,
-                    &settings.user_display_name,
-                )?
-                .ok_or_else(|| CoreError::not_found("Moment not found"))?;
-                let target = pv
-                    .comments
-                    .iter()
-                    .find(|c| c.id == *target_comment_id)
-                    .cloned()
-                    .ok_or_else(|| CoreError::not_found("Target comment not found"))?;
-                (pv, target)
-            };
-
-            let (sys, usr) = build_banter_prompt(
-                &char_name,
-                &char_def,
+    async fn banter(&self, payload_json: &str) -> Result<String, CoreError> {
+        let payload: BanterJobPayload = parse_payload(payload_json)?;
+        let target_comment_id = payload
+            .targets
+            .get(self.character_id)
+            .ok_or_else(|| CoreError::invalid_input("No target comment for this banter speaker"))?;
+        let post_view = self.post_view(&payload.moment_id)?;
+        let target = find_comment(&post_view, target_comment_id, "Target comment not found")?;
+        let raw = self
+            .complete(build_banter_prompt(
+                &self.char_name,
+                &self.char_def,
                 &post_view,
-                &target_reaction,
-                &settings.user_display_name,
-                Some(&settings.reply_prompt),
-            );
-
-            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
-            let banter_text = strip_outer_quotes(&raw);
-            if banter_text.is_empty() {
-                return Err(CoreError::protocol("Empty banter response"));
-            }
-
-            let now = now_ms()?;
-            let rx = MomentReaction {
-                id: Uuid::new_v4().to_string(),
-                moment_id: payload.moment_id,
-                author_character_id: Some(character_id.to_owned()),
-                kind: "comment".to_owned(),
-                body: banter_text.clone(),
-                reply_to_id: Some(target_comment_id.clone()),
-                created_at_ms: now,
-            };
-            let outcome = serde_json::json!({ "comment": banter_text }).to_string();
-            {
-                let conn = core.storage.lock()?;
-                let tx = conn.unchecked_transaction()?;
-                ensure_step_active(&tx, job_id, &token)?;
-                insert_reaction_in_transaction(&tx, &rx)?;
-                persist_answered_step(&tx, job_id, character_id, &outcome)?;
-                tx.commit()?;
-            }
-            bump_revision();
-
-            Ok(outcome)
+                &target,
+                &self.settings.user_display_name,
+                Some(&self.settings.reply_prompt),
+            ))
+            .await?;
+        let banter_text = strip_outer_quotes(&raw);
+        if banter_text.is_empty() {
+            return Err(CoreError::protocol("Empty banter response"));
         }
-        "regenerate" => {
-            let payload: RegenerateJobPayload = serde_json::from_str(payload_json)
-                .map_err(|e| CoreError::invalid_input(format!("Bad payload: {e}")))?;
+        let rx = self.new_comment(
+            payload.moment_id,
+            banter_text.clone(),
+            Some(target_comment_id.clone()),
+            now_ms()?,
+        );
+        self.commit(|tx| {
+            insert_reaction_in_transaction(tx, &rx)?;
+            Ok(serde_json::json!({ "comment": banter_text }).to_string())
+        })
+    }
 
-            let (post_view, existing_reaction) = {
-                let conn = core.storage.lock()?;
-                let pv = super::storage::get_post_view(
-                    &conn,
-                    &payload.moment_id,
-                    &settings.user_display_name,
-                )?
-                .ok_or_else(|| CoreError::not_found("Moment not found"))?;
-                let existing = pv
-                    .comments
-                    .iter()
-                    .find(|c| c.id == payload.target_reaction_id)
-                    .cloned()
-                    .ok_or_else(|| CoreError::not_found("Comment not found"))?;
-                (pv, existing)
-            };
+    async fn regenerate(&self, payload_json: &str) -> Result<String, CoreError> {
+        let payload: RegenerateJobPayload = parse_payload(payload_json)?;
+        let post_view = self.post_view(&payload.moment_id)?;
+        let existing = find_comment(&post_view, &payload.target_reaction_id, "Comment not found")?;
 
-            let raw = if let Some(reply_to) = &existing_reaction.reply_to_id {
-                let target_comment = post_view
-                    .comments
-                    .iter()
-                    .find(|c| &c.id == reply_to)
-                    .cloned();
-                if let Some(target) = target_comment {
-                    let (sys, usr) = build_reply_prompt(
-                        &char_name,
-                        &char_def,
-                        &post_view,
-                        &target,
-                        &settings.user_display_name,
-                        Some(&settings.reply_prompt),
-                    );
-                    complete_once(provider, sys, usr, Some(token.clone())).await?
-                } else {
-                    let (sys, usr) = build_comment_prompt(
-                        &char_name,
-                        &char_def,
-                        &post_view,
-                        &post_view.comments,
-                        &settings.user_display_name,
-                        Some(&settings.comment_prompt),
-                    );
-                    let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
-                    let draft = parse_reaction_reply(&raw)?;
-                    draft.comment.unwrap_or_default()
-                }
-            } else {
-                let (sys, usr) = build_comment_prompt(
-                    &char_name,
-                    &char_def,
+        let reply_target = existing
+            .reply_to_id
+            .as_ref()
+            .and_then(|reply_to| post_view.comments.iter().find(|c| &c.id == reply_to));
+        let raw = if let Some(target) = reply_target {
+            self.complete(build_reply_prompt(
+                &self.char_name,
+                &self.char_def,
+                &post_view,
+                target,
+                &self.settings.user_display_name,
+                Some(&self.settings.reply_prompt),
+            ))
+            .await?
+        } else {
+            let raw = self
+                .complete(build_comment_prompt(
+                    &self.char_name,
+                    &self.char_def,
                     &post_view,
                     &post_view.comments,
-                    &settings.user_display_name,
-                    Some(&settings.comment_prompt),
-                );
-                let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
-                let draft = parse_reaction_reply(&raw)?;
-                draft.comment.unwrap_or_default()
-            };
+                    &self.settings.user_display_name,
+                    Some(&self.settings.comment_prompt),
+                ))
+                .await?;
+            parse_reaction_reply(&raw)?.comment.unwrap_or_default()
+        };
 
-            let new_comment = strip_outer_quotes(&raw);
-            if new_comment.is_empty() {
-                return Err(CoreError::protocol("Regenerate produced empty comment"));
-            }
-
-            let outcome = serde_json::json!({ "comment": new_comment }).to_string();
-            {
-                let conn = core.storage.lock()?;
-                let tx = conn.unchecked_transaction()?;
-                ensure_step_active(&tx, job_id, &token)?;
-                update_reaction_body_in_transaction(
-                    &tx,
-                    &payload.target_reaction_id,
-                    &new_comment,
-                )?;
-                persist_answered_step(&tx, job_id, character_id, &outcome)?;
-                tx.commit()?;
-            }
-            bump_revision();
-
-            Ok(outcome)
+        let new_comment = strip_outer_quotes(&raw);
+        if new_comment.is_empty() {
+            return Err(CoreError::protocol("Regenerate produced empty comment"));
         }
-        "outreach" => {
-            let payload: OutreachJobPayload = serde_json::from_str(payload_json)
-                .map_err(|e| CoreError::invalid_input(format!("Bad payload: {e}")))?;
+        self.commit(|tx| {
+            update_reaction_body_in_transaction(tx, &payload.target_reaction_id, &new_comment)?;
+            Ok(serde_json::json!({ "comment": new_comment }).to_string())
+        })
+    }
 
-            let (post_view, post_is_users) = {
-                let conn = core.storage.lock()?;
-                let pv = super::storage::get_post_view(
-                    &conn,
-                    &payload.moment_id,
-                    &settings.user_display_name,
-                )?
-                .ok_or_else(|| CoreError::not_found("Moment not found"))?;
-                let is_users = matches!(pv.author, MomentAuthorView::User { .. });
-                (pv, is_users)
-            };
-
-            let (sys, usr) = build_outreach_prompt(
-                &char_name,
-                &char_def,
+    async fn outreach(&self, payload_json: &str) -> Result<String, CoreError> {
+        let payload: OutreachJobPayload = parse_payload(payload_json)?;
+        let post_view = self.post_view(&payload.moment_id)?;
+        let post_is_users = matches!(post_view.author, MomentAuthorView::User { .. });
+        let raw = self
+            .complete(build_outreach_prompt(
+                &self.char_name,
+                &self.char_def,
                 &post_view,
                 &post_view.comments,
-                &settings.user_display_name,
+                &self.settings.user_display_name,
                 post_is_users,
-                Some(&settings.outreach_prompt),
-            );
-
-            let raw = complete_once(provider, sys, usr, Some(token.clone())).await?;
-            let outreach_text = strip_outer_quotes(&raw);
-            if outreach_text.is_empty() {
-                return Err(CoreError::protocol("Outreach produced empty message"));
-            }
-
-            // Title = first non-empty line of message truncated to 18 chars + '…'
-            let first_line = outreach_text
-                .lines()
-                .map(str::trim)
-                .find(|l| !l.is_empty())
-                .unwrap_or("私信");
-            let title = if first_line.chars().count() > 18 {
-                format!("{}…", first_line.chars().take(18).collect::<String>())
-            } else {
-                first_line.to_owned()
-            };
-
-            let outcome;
-            {
-                let conn = core.storage.lock()?;
-                let tx = conn.unchecked_transaction()?;
-                ensure_step_active(&tx, job_id, &token)?;
-                let conversation =
-                    crate::storage::conversation::create_conversation_with_profile_in(
-                        &tx,
-                        &title,
-                        Some(character_id),
-                        None,
-                        None,
-                        false,
-                    )?;
-                crate::storage::conversation::insert_outreach_message_in(
-                    &tx,
-                    &conversation.id,
-                    &outreach_text,
-                    now_ms()?,
-                )?;
-                outcome = serde_json::json!({
-                    "conversation_id": conversation.id,
-                    "message": outreach_text,
-                })
-                .to_string();
-                persist_answered_step(&tx, job_id, character_id, &outcome)?;
-                tx.commit()?;
-            }
-            bump_revision();
-
-            Ok(outcome)
+                Some(&self.settings.outreach_prompt),
+            ))
+            .await?;
+        let outreach_text = strip_outer_quotes(&raw);
+        if outreach_text.is_empty() {
+            return Err(CoreError::protocol("Outreach produced empty message"));
         }
-        unknown => Err(CoreError::invalid_input(format!(
-            "Unknown step action: {unknown}"
-        ))),
+
+        // Title = first non-empty line of message truncated to 18 chars + '…'
+        let first_line = outreach_text
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("私信");
+        let title = if first_line.chars().count() > 18 {
+            format!("{}…", first_line.chars().take(18).collect::<String>())
+        } else {
+            first_line.to_owned()
+        };
+
+        self.commit(|tx| {
+            let conversation = crate::storage::conversation::create_conversation_with_profile_in(
+                tx,
+                &title,
+                Some(self.character_id),
+                None,
+                None,
+                false,
+            )?;
+            crate::storage::conversation::insert_outreach_message_in(
+                tx,
+                &conversation.id,
+                &outreach_text,
+                now_ms()?,
+            )?;
+            Ok(serde_json::json!({
+                "conversation_id": conversation.id,
+                "message": outreach_text,
+            })
+            .to_string())
+        })
     }
 }
 
