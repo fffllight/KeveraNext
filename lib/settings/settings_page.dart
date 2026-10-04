@@ -1,3 +1,4 @@
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/settings/settings_icon.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -64,7 +65,9 @@ class _SettingsPageState extends State<SettingsPage> {
               : '${active.displayName} (${active.model})';
         });
       }
-    } catch (_) {}
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled('Settings provider', error, stack);
+    }
 
     try {
       final servers = await widget.core.listMcpServers();
@@ -76,7 +79,9 @@ class _SettingsPageState extends State<SettingsPage> {
           _connectedMcpServers = connected;
         });
       }
-    } catch (_) {}
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled('Settings MCP', error, stack);
+    }
   }
 
   void _showSnackbar(BuildContext context, String message) {

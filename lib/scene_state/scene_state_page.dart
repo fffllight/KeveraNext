@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:kevera_next/conversations/format_time.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/scene_state/scene_state_settings_dialog.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/src/rust/error.dart';
@@ -123,8 +124,12 @@ class _SceneStatePageState extends State<SceneStatePage> {
       if (targetCharacterId != null) {
         try {
           character = await widget.core.getCharacter(id: targetCharacterId);
-        } on Object {
-          // ignore character load error
+        } on Object catch (error, stack) {
+          ApplicationLogCapture.captureHandled(
+            'Scene state character',
+            error,
+            stack,
+          );
         }
       }
 

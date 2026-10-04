@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:kevera_next/chat/widgets/character_avatar.dart';
 import 'package:kevera_next/l10n/core_error_localizations.dart';
 import 'package:kevera_next/l10n/l10n.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/moments/moment_compose_dialog.dart';
 import 'package:kevera_next/moments/moment_jobs_page.dart';
 import 'package:kevera_next/moments/moment_repository.dart';
@@ -118,7 +119,9 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       if (mounted) {
         setState(() => _characters = chars);
       }
-    } catch (_) {}
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled('Moments characters', error, stack);
+    }
   }
 
   Future<void> _checkActiveJobs() async {
@@ -131,7 +134,9 @@ class _MomentFeedPageState extends State<MomentFeedPage> {
       if (mounted && epoch == _jobsEpoch && _activeJobsCount != count) {
         setState(() => _activeJobsCount = count);
       }
-    } catch (_) {}
+    } on Object catch (error, stack) {
+      ApplicationLogCapture.captureHandled('Moments jobs', error, stack);
+    }
   }
 
   void _startComment({

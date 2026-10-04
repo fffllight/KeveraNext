@@ -327,8 +327,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           );
           characterName = char?.name;
           characterAssetId = char?.cardImageAssetId;
-        } on Object {
-          // ignore
+        } on Object catch (error, stack) {
+          // The header falls back to the conversation title.
+          ApplicationLogCapture.captureHandled('Chat character', error, stack);
         }
       }
       if (!mounted || projectionEpoch != _projectionEpoch) {
@@ -1323,7 +1324,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 });
               }
             })
-            .catchError((_) {}),
+            .catchError((Object error, StackTrace stack) {
+              ApplicationLogCapture.captureHandled(
+                'Chat character',
+                error,
+                stack,
+              );
+            }),
       );
     } else {
       setState(() {

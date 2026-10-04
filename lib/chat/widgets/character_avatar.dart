@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:kevera_next/logging/application_log_capture.dart';
 import 'package:kevera_next/src/rust/api/core.dart';
 import 'package:kevera_next/theme/kevera_theme.dart';
 
@@ -81,7 +82,13 @@ class _CharacterAvatarState extends State<CharacterAvatar> {
             }
           }
         })
-        .catchError((_) {});
+        .catchError((Object error, StackTrace stack) {
+          ApplicationLogCapture.captureHandled(
+            'Character avatar',
+            error,
+            stack,
+          );
+        });
   }
 
   @override
