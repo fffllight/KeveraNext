@@ -571,20 +571,10 @@ The records below are historical results from their stated phases or revisions,
 not a full regression result for the documentation baseline above. The
 2026-09-05 documentation refresh checked source consistency and the Markdown diff;
 it did not claim a new app build, test-suite run, or target-device acceptance.
-For code changes, run the relevant gates from the repository root (Cargo commands
-inside `rust/`):
-
-```bash
-(cd rust && cargo fmt --all -- --check)
-(cd rust && cargo test -p kevera_core)
-(cd rust && cargo clippy -p kevera_core --all-targets --all-features -- -D warnings)
-dart format --output=none --set-exit-if-changed lib/ test/
-flutter analyze lib test
-flutter test
-```
-
-Android/platform changes additionally need the applicable Kotlin tests and APK
-build. Tavern Web regression tests run with `node --test test/tavern_*test.mjs`.
+For code changes, run `tool/check.sh`: it fails on stale generated files (FRB
+bindings, gen-l10n output, Tavern bundle), then runs the Rust, Dart and Tavern
+Web gates. Android/platform changes use `tool/check.sh --android`, which adds
+the Kotlin unit tests and a debug APK build.
 These automated gates run without private samples or live provider credentials.
 
 Ignored tests are separate manual entrypoints, not part of a passing default suite:

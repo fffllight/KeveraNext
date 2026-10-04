@@ -1116,18 +1116,16 @@ flutter test <relevant>
 
 不要每改两行代码就无脑运行全部测试。
 
-但提交前必须按改动范围通过 gate（在仓库根目录运行）：
+但提交前必须通过 gate：
 
 ```bash
-(cd rust && cargo fmt --all -- --check)
-(cd rust && cargo test -p kevera_core)
-(cd rust && cargo clippy -p kevera_core --all-targets --all-features -- -D warnings)
-dart format --output=none --set-exit-if-changed lib/ test/
-flutter analyze lib test
-flutter test
+tool/check.sh            # 生成产物漂移 + Rust + Dart + Tavern JS
+tool/check.sh --android  # Android / Kotlin 改动：另跑 Kotlin 单元测试和 debug APK 构建
 ```
 
-Android / Kotlin 改动另需相关 Kotlin 测试和 APK 构建；Tavern Web 改动运行 `node --test test/tavern_*test.mjs`。
+FRB 绑定、gen-l10n 输出、Tavern bundle 都已入库，必须与生成器输出逐字节一致；不要手工编辑或格式化它们，改源码后重新生成。
+
+Rust 中只被测试使用的函数标 `#[cfg(test)]`；除 `api` 外的模块保持 crate 私有，让编译器持续报告死代码。
 
 ---
 
@@ -1619,4 +1617,4 @@ conversation
 * Rust Core 只返回稳定结构化 code 和诊断上下文，不返回最终展示文案；由 Flutter 根据 code 本地化。
 * 用户内容、角色名、Prompt、日志正文和模型返回内容保持原文，不得翻译或改写。
 
-提交前运行 `flutter gen-l10n` 和国际化硬编码检查 `flutter test test/localization_contract_test.dart`。
+`tool/check.sh` 已包含 `flutter gen-l10n` 漂移检查和国际化硬编码检查 `test/localization_contract_test.dart`。

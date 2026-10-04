@@ -92,15 +92,11 @@ cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
 flutter_rust_bridge_codegen generate
 ```
 
-常用验证命令（从仓库根目录执行）：
+提交前门禁（从任意目录执行）。它会先重新生成 FRB 绑定、l10n 和 Tavern bundle，若入库版本已过期则失败；随后运行 Rust、Dart 与 Tavern JS 的格式、静态检查和测试。`--android` 额外运行 Kotlin 单元测试并构建 debug APK：
 
 ```bash
-(cd rust && cargo fmt --all -- --check)
-(cd rust && cargo test)
-(cd rust && cargo clippy --all-targets --all-features -- -D warnings)
-flutter analyze
-flutter test
-flutter build apk --debug
+tool/check.sh
+tool/check.sh --android
 ```
 
 构建 arm64 release APK：
@@ -203,15 +199,11 @@ cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
 flutter_rust_bridge_codegen generate
 ```
 
-Run relevant checks from the repository root:
+Run the pre-commit gate. It first regenerates FRB bindings, l10n output and the Tavern bundle and fails if a committed copy was stale, then runs formatting, static checks and tests for Rust, Dart and Tavern JS. `--android` adds Kotlin unit tests and a debug APK build:
 
 ```bash
-(cd rust && cargo fmt --all -- --check)
-(cd rust && cargo test)
-(cd rust && cargo clippy --all-targets --all-features -- -D warnings)
-flutter analyze
-flutter test
-flutter build apk --debug
+tool/check.sh
+tool/check.sh --android
 ```
 
 Build a local arm64 release:
