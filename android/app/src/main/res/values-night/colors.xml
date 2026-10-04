@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mirrors KeColorTokens.dark() in lib/theme/tokens/ke_colors.dart. -->
+<resources>
+    <color name="ke_page">#FF1B1917</color>
+    <color name="ke_floating">#FF211E1B</color>
+    <color name="ke_text_primary">#FFECE6DE</color>
+    <color name="ke_text_secondary">#FFC8C0B7</color>
+    <color name="ke_text_tertiary">#FFA9A299</color>
+    <color name="ke_accent">#FFE0B6C4</color>
+    <color name="ke_separator">#297E776E</color>
+</resources>

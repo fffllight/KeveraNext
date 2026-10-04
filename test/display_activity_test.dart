@@ -38,6 +38,29 @@ void main() {
     },
   );
 
+  testWidgets('theme mode reaches Android once per change', (tester) async {
+    const channel = MethodChannel('test/display-theme');
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call);
+      return null;
+    });
+    final activity = DisplayActivity(channel: channel);
+    activity.setThemeMode('dark');
+    activity.setThemeMode('dark');
+    activity.setThemeMode('system');
+    expect(calls.map((c) => (c.method, c.arguments)), [
+      ('setThemeMode', 'dark'),
+      ('setThemeMode', 'system'),
+    ]);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      null,
+    );
+  });
+
   testWidgets('route transitions release after interrupted push and pop', (
     tester,
   ) async {

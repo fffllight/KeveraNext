@@ -1172,6 +1172,7 @@ Rust DisplaySettings -> business_settings["ui.display"]
 Key invariants:
 - **Single durable owner**: Rust-owned `business_settings` stores the seven-field settings snapshot. Flutter holds only the active UI projection.
 - **Stable schema boundary**: Phase 23 defines color mode and all Phase 24 rendering fields together; Phase 24 adds consumers, not another persistence model.
+- **Native surfaces follow the app theme**: the color mode is also sent over `kevera/platform/display` to `UiModeManager.setApplicationNightMode`, so Android-drawn surfaces (launch window, GeckoView content prompts) resolve `values-night` and the `ke_*` colors in `res/values*/colors.xml`, which mirror `KeColorTokens`. The system persists the override, so the next cold start already uses it.
 - **Ordered writes**: controller updates are serialized so a failed older write cannot roll back a newer successful setting.
 - **Independent rendering controls**: user, assistant/live, and reasoning Markdown switches do not alter canonical message content.
 - **Streaming presentation**: `ChatPage` owns one `LiveMessageProjection`. Coalesced text, reasoning, and usage deltas notify the active timeline row without rebuilding the page or historical bubbles. Structural events still update the page; terminal content is retained until persisted messages are loaded. The existing 30 Hz coalescer schedules rendering on Flutter frames.

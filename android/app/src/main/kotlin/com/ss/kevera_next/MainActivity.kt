@@ -2,6 +2,7 @@ package com.ss.kevera_next
 
 import io.flutter.plugin.common.MethodChannel
 import android.Manifest
+import android.app.UiModeManager
 import android.content.pm.PackageManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
@@ -37,6 +38,22 @@ class MainActivity : FlutterActivity() {
                         val mode = call.arguments as? String
                         if (mode != "adaptive" && mode != "balanced") result.error("invalid_input", null, null)
                         else { displayFrameRateController.setMode(mode); result.success(null) }
+                    }
+                    "setThemeMode" -> {
+                        // Applies the in-app theme to the Android configuration so
+                        // night resources (launch window, GeckoView prompts) match
+                        // Flutter; the system persists it across cold starts.
+                        val nightMode = when (call.arguments as? String) {
+                            "system" -> UiModeManager.MODE_NIGHT_AUTO
+                            "light" -> UiModeManager.MODE_NIGHT_NO
+                            "dark" -> UiModeManager.MODE_NIGHT_YES
+                            else -> null
+                        }
+                        if (nightMode == null) result.error("invalid_input", null, null)
+                        else {
+                            getSystemService(UiModeManager::class.java).setApplicationNightMode(nightMode)
+                            result.success(null)
+                        }
                     }
                     else -> result.notImplemented()
                 }

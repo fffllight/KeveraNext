@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mirrors KeColorTokens.light() in lib/theme/tokens/ke_colors.dart for the
+     surfaces Android draws itself: the launch window and GeckoView prompts. -->
+<resources>
+    <color name="ke_page">#FFF2F0EA</color>
+    <color name="ke_floating">#FFFFFFFF</color>
+    <color name="ke_text_primary">#FF1B1917</color>
+    <color name="ke_text_secondary">#FF5F5A54</color>
+    <color name="ke_text_tertiary">#FF8A847C</color>
+    <color name="ke_accent">#FF6D4B57</color>
+    <color name="ke_separator">#29ABA49B</color>
+</resources>

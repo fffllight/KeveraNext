@@ -16,6 +16,7 @@ class DisplayActivity extends WidgetsBindingObserver {
   bool _foreground = true;
   bool _sent = false;
   String? _mode;
+  String? _themeMode;
 
   void start() => WidgetsBinding.instance.addObserver(this);
 
@@ -38,6 +39,13 @@ class DisplayActivity extends WidgetsBindingObserver {
     if (_mode == value) return;
     _mode = value;
     unawaited(_send('setMode', value));
+  }
+
+  /// Lets Android resolve its own night resources from the in-app theme.
+  void setThemeMode(String value) {
+    if (_themeMode == value) return;
+    _themeMode = value;
+    unawaited(_send('setThemeMode', value));
   }
 
   void setActive(Object source, bool active) {

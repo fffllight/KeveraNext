@@ -43,8 +43,8 @@ class _KeveraAppState extends State<KeveraApp> {
   void initState() {
     super.initState();
     DisplayActivity.instance.start();
-    widget.displaySettings.addListener(_syncPlatformLocale);
-    _syncPlatformLocale();
+    widget.displaySettings.addListener(_syncPlatformSettings);
+    _syncPlatformSettings();
     _chatGenerationMonitor = ChatGenerationMonitor(
       core: widget.core,
       credentials: widget.credentialStore,
@@ -66,7 +66,7 @@ class _KeveraAppState extends State<KeveraApp> {
 
   @override
   void dispose() {
-    widget.displaySettings.removeListener(_syncPlatformLocale);
+    widget.displaySettings.removeListener(_syncPlatformSettings);
     _chatGenerationMonitor.dispose();
     _momentJobMonitor.dispose();
     _displayRoutes.dispose();
@@ -74,9 +74,12 @@ class _KeveraAppState extends State<KeveraApp> {
     super.dispose();
   }
 
-  void _syncPlatformLocale() {
+  void _syncPlatformSettings() {
     DisplayActivity.instance.setMode(
       widget.displaySettings.settings.refreshRateMode,
+    );
+    DisplayActivity.instance.setThemeMode(
+      widget.displaySettings.settings.themeMode,
     );
     unawaited(
       AppLocalePlatformBridge.instance.setLocale(

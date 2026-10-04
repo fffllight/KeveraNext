@@ -1,18 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Theme applied to the Android Window while the process is starting when the OS's Dark Mode setting is off -->
-    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <!-- Show a splash screen on the activity. Automatically removed when
-             the Flutter engine draws its first frame -->
-        <item name="android:windowBackground">@drawable/launch_background</item>
-    </style>
-    <!-- Theme applied to the Android Window as soon as the process has started.
-         This theme determines the color of the Android Window while your
-         Flutter UI initializes, as well as behind your Flutter UI while its
-         running.
+    <style name="Base.KeTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Base.KeAlertDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert" />
 
-         This Theme is only used starting with V2 of Flutter's Android embedding. -->
-    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <item name="android:windowBackground">?android:colorBackground</item>
+    <!-- Night mode follows the in-app theme setting through
+         UiModeManager.setApplicationNightMode, so these resolve the same palette
+         Flutter draws, including on the next cold start. -->
+    <style name="KeTheme" parent="Base.KeTheme">
+        <item name="android:windowBackground">@color/ke_page</item>
+        <item name="android:colorBackground">@color/ke_page</item>
+        <item name="android:colorAccent">@color/ke_accent</item>
+        <item name="android:alertDialogTheme">@style/KeAlertDialog</item>
+    </style>
+
+    <!-- Shown while the process starts, until Flutter draws its first frame. -->
+    <style name="LaunchTheme" parent="KeTheme">
+        <item name="android:windowSplashScreenBackground">@color/ke_page</item>
+    </style>
+
+    <!-- Behind Flutter while it runs, and the parent of native dialogs. -->
+    <style name="NormalTheme" parent="KeTheme" />
+
+    <!-- GeckoView content prompts (TavernPromptDelegate), matched to KeDialog:
+         floating fill, sheet radius, accent actions, no all-caps buttons. -->
+    <style name="KeAlertDialog" parent="Base.KeAlertDialog">
+        <item name="android:colorBackgroundFloating">@color/ke_floating</item>
+        <item name="android:dialogCornerRadius">28dp</item>
+        <item name="android:dialogPreferredPadding">20dp</item>
+        <item name="android:backgroundDimAmount">0.32</item>
+        <item name="android:colorAccent">@color/ke_accent</item>
+        <item name="android:colorControlNormal">@color/ke_text_tertiary</item>
+        <item name="android:textColorPrimary">@color/ke_text_primary</item>
+        <item name="android:textColorSecondary">@color/ke_text_secondary</item>
+        <item name="android:textColorAlertDialogListItem">@color/ke_text_primary</item>
+        <item name="android:windowTitleStyle">@style/KeAlertDialog.Title</item>
+        <item name="android:buttonBarButtonStyle">@style/KeAlertDialog.Button</item>
+    </style>
+
+    <style name="KeAlertDialog.Title">
+        <item name="android:textAppearance">@style/KeAlertDialog.TitleText</item>
+    </style>
+
+    <style name="KeAlertDialog.TitleText" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:textSize">17sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/ke_text_primary</item>
+    </style>
+
+    <style name="KeAlertDialog.Button" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/ke_accent</item>
     </style>
 </resources>
